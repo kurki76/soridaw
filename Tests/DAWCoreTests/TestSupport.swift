@@ -26,15 +26,18 @@ enum Fixture {
         return n
     }
 
-    static func tempDir() throws -> URL {
+    nonisolated static func tempDir() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("DAWCoreTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
 
+}
+
+extension Fixture {
     /// Minimal PCM WAV: 16-bit, `channels`, `rate`, `frames` of silence.
-    static func wav(frames: Int, rate: Int = 48_000, channels: Int = 2) -> Data {
+    nonisolated static func wav(frames: Int, rate: Int = 48_000, channels: Int = 2) -> Data {
         let blockAlign = channels * 2, dataSize = frames * blockAlign
         var d = Data("RIFF".utf8)
         d.append(le32(36 + dataSize)); d.append(Data("WAVE".utf8))
@@ -44,9 +47,9 @@ enum Fixture {
         return d
     }
 
-    static func le16(_ v: Int) -> Data { Data([UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)]) }
-    static func le32(_ v: Int) -> Data { Data((0..<4).map { UInt8(v >> (8 * $0) & 0xFF) }) }
-    static func be16(_ v: Int) -> Data { Data([UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)]) }
-    static func be32(_ v: Int) -> Data { Data((0..<4).reversed().map { UInt8(v >> (8 * $0) & 0xFF) }) }
-    static func be64(_ v: UInt64) -> Data { Data((0..<8).reversed().map { UInt8(v >> (8 * UInt64($0)) & 0xFF) }) }
+    nonisolated static func le16(_ v: Int) -> Data { Data([UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)]) }
+    nonisolated static func le32(_ v: Int) -> Data { Data((0..<4).map { UInt8(v >> (8 * $0) & 0xFF) }) }
+    nonisolated static func be16(_ v: Int) -> Data { Data([UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)]) }
+    nonisolated static func be32(_ v: Int) -> Data { Data((0..<4).reversed().map { UInt8(v >> (8 * $0) & 0xFF) }) }
+    nonisolated static func be64(_ v: UInt64) -> Data { Data((0..<8).reversed().map { UInt8(v >> (8 * UInt64($0)) & 0xFF) }) }
 }
