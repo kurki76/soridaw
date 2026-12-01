@@ -96,6 +96,23 @@ final class ContractV3Tests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Bus.self, from: try JSONEncoder().encode(bus)).automationMode, .touch)
     }
 
+    func testV32PunchAndTakeControllers() throws {
+        var p = Project()
+        XCTAssertEqual(p.punch, PunchSettings())
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(p), as: UTF8.self).contains("punch"))
+        p.punch = PunchSettings(isEnabled: true, start: 960, end: 1920)
+        var take = Take(name: "T", content: .midi(notes: []))
+        take.midiControllers = [MIDIControlEvent(tick: 0, kind: .controlChange(64), value: 1)]
+        var t = Track(name: "K", kind: .instrument)
+        var r = Region(name: "R", start: 0, length: 960, content: take.content)
+        r.takes = [take]
+        t.regions = [r]
+        p.tracks = [t]
+        let decoded = try JSONDecoder().decode(Project.self, from: try JSONEncoder().encode(p))
+        XCTAssertEqual(decoded, p)
+        XCTAssertEqual(decoded.tracks[0].regions[0].takes[0].midiControllers.count, 1)
+    }
+
     func testAutomationInterpolation() {
         var lane = AutomationLane(target: .volume)
         XCTAssertNil(lane.value(at: 0))

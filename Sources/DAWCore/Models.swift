@@ -98,6 +98,32 @@ public struct Take: Codable, Hashable, Identifiable, Sendable {
     public init(id: UUID = UUID(), name: String, content: RegionContent) {
         self.id = id; self.name = name; self.content = content
     }
+
+    // v3.2 (optional in JSON).
+    private var storedControllers: [MIDIControlEvent]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, content
+        case storedControllers = "midiControllers"
+    }
+}
+
+public extension Take {
+    /// v3.2: MIDI takes only — this pass's controller events (ticks relative to the region start).
+    var midiControllers: [MIDIControlEvent] {
+        get { storedControllers ?? [] }
+        set { storedControllers = newValue.isEmpty ? nil : newValue }
+    }
+}
+
+/// v3.2: saved punch-in/out range.
+public struct PunchSettings: Codable, Hashable, Sendable {
+    public var isEnabled: Bool
+    public var start: Tick
+    public var end: Tick
+    public init(isEnabled: Bool = false, start: Tick = 0, end: Tick = ticksPerQuarter * 16) {
+        self.isEnabled = isEnabled; self.start = start; self.end = end
+    }
 }
 
 /// v3: a span of a region taken from one take.
@@ -356,12 +382,14 @@ public struct Project: Codable, Hashable, Sendable {
     private var storedTempoChanges: [TempoChange]?
     private var storedMeterChanges: [MeterChange]?
     private var storedMasterAutomation: [AutomationLane]?
+    // v3.2
+    private var storedPunch: PunchSettings?
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, name, tempoBPM, timeSignature, sampleRate, masterVolume, tracks
         case storedMarkers = "markers", storedCountInBars = "countInBars"
         case storedBuses = "buses", storedTempoChanges = "tempoChanges", storedMeterChanges = "meterChanges"
-        case storedMasterAutomation = "masterAutomation"
+        case storedMasterAutomation = "masterAutomation", storedPunch = "punch"
     }
 }
 
@@ -405,6 +433,11 @@ public extension Project {
     var masterAutomation: [AutomationLane] {
         get { storedMasterAutomation ?? [] }
         set { storedMasterAutomation = newValue.isEmpty ? nil : newValue }
+    }
+    /// v3.2: punch range saved with the project (the engine still takes it via `setPunch`).
+    var punch: PunchSettings {
+        get { storedPunch ?? PunchSettings() }
+        set { storedPunch = newValue == PunchSettings() ? nil : newValue }
     }
 }
 

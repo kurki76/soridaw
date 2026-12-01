@@ -97,6 +97,8 @@
 | `Region` | `takes`, `compSegments` | [] | 테이크와 컴핑. 세그먼트가 있으면 `content` 대신 세그먼트를 재생, 빈 구간은 무음 |
 | `Region` | `midiControllers` | [] | CC·피치벤드·프레셔(값 정규화: CC 0...1, 벤드 -1...1) |
 | `EffectKind` | `.chorus`, `.limiter`, `.gate` | — | 위 이펙트 표 |
+| `Project` | `punch: PunchSettings`(v3.2) | 끔, 0…16박 | 저장되는 펀치 구간. 엔진에는 `setPunch`로 전달 |
+| `Take` | `midiControllers`(v3.2) | [] | 테이크별 컨트롤러(활성 테이크의 값이 리전 `midiControllers`로 복사) |
 
 오토메이션 값은 항상 0...1: 볼륨 ↔ 선형 0...2(0.5 = 1.0 = 0 dB), 팬 ↔ -1...1, 뮤트 ≥ 0.5, 센드 ↔ 0...2,
 이펙트 파라미터는 위 표의 정규화 값 그대로. `.linear`는 다음 점까지 직선, `.hold`는 다음 점까지 유지.
