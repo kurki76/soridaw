@@ -157,4 +157,65 @@ final class AbsoluteAudioSaveTests: XCTestCase {
         XCTAssertEqual(opened.project.countInBars, 2)
         XCTAssertEqual(opened.region(id: r.id)?.region.fadeOutSeconds, 0.25)
     }
+
+    // MARK: Takes (v3)
+
+    private func takeFiles(_ s: ProjectStore, _ id: UUID) -> [String] {
+        (s.region(id: id)?.region.takes ?? []).compactMap {
+            if case let .audio(file, _) = $0.content { return file } else { return nil }
+        }
+    }
+
+    func testAbsoluteTakeAudioIsCopiedAndRewritten() throws {
+        let (s, a, _) = Fixture.store()
+        let t1 = try recording("Take 1.wav", frames: 10)
+        let t2 = try recording("Take 2.wav", frames: 20)
+        var r = Fixture.audio(start: 0, length: 960, file: t1.path)
+        r.takes = [Take(name: "Take 1", content: .audio(file: t1.path, offsetSeconds: 0)),
+                   Take(name: "Take 2", content: .audio(file: t2.path, offsetSeconds: 0.5))]
+        s.addRegion(r, toTrack: a)
+        let bundle = dir.appendingPathComponent("Song.soridaw")
+        try s.save(to: bundle)
+
+        XCTAssertEqual(file(s, r.id), "Take 1.wav")
+        XCTAssertEqual(takeFiles(s, r.id), ["Take 1.wav", "Take 2.wav"])
+        XCTAssertEqual(s.region(id: r.id)?.region.takes[1].content, .audio(file: "Take 2.wav", offsetSeconds: 0.5))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: bundle.appendingPathComponent("audio").path).sorted(),
+                       ["Take 1.wav", "Take 2.wav"])
+        XCTAssertEqual(s.missingAudioFiles, [])
+        XCTAssertEqual(try ProjectStore.open(bundle).project, s.project)
+    }
+
+    func testTakeOnlyFileSharedAcrossRegionsIsCopiedOnce() throws {
+        let (s, a, _) = Fixture.store()
+        let shared = try recording("Pass.wav", frames: 10)
+        let other = try recording("Pass.wav", in: "rec2", frames: 30) // same name, different contents
+        var r1 = Fixture.audio(start: 0, length: 960, file: "x.wav")
+        r1.takes = [Take(name: "A", content: .audio(file: shared.path, offsetSeconds: 0))]
+        var r2 = Fixture.audio(start: 1920, length: 960, file: shared.path)
+        r2.takes = [Take(name: "B", content: .audio(file: shared.path, offsetSeconds: 0)),
+                    Take(name: "C", content: .audio(file: other.path, offsetSeconds: 0))]
+        s.addRegion(r1, toTrack: a); s.addRegion(r2, toTrack: a)
+        let bundle = dir.appendingPathComponent("Song.soridaw")
+        try s.save(to: bundle)
+
+        XCTAssertEqual(takeFiles(s, r1.id), ["Pass.wav"])
+        XCTAssertEqual(file(s, r2.id), "Pass.wav")
+        XCTAssertEqual(takeFiles(s, r2.id), ["Pass.wav", "Pass 2.wav"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: bundle.appendingPathComponent("audio").path).sorted(),
+                       ["Pass 2.wav", "Pass.wav"])
+        XCTAssertTrue(fm.contentsEqual(atPath: other.path, andPath: bundle.appendingPathComponent("audio/Pass 2.wav").path))
+        XCTAssertEqual(s.missingAudioFiles, ["x.wav"])
+    }
+
+    func testMissingAbsoluteTakeFileKeepsPathAndIsReported() throws {
+        let (s, a, _) = Fixture.store()
+        let gone = dir.appendingPathComponent("rec/gone.wav").path
+        var r = Fixture.audio(start: 0, length: 960, file: "a.wav")
+        r.takes = [Take(name: "T", content: .audio(file: gone, offsetSeconds: 0))]
+        s.addRegion(r, toTrack: a)
+        try s.save(to: dir.appendingPathComponent("S.soridaw"))
+        XCTAssertEqual(takeFiles(s, r.id), [gone])
+        XCTAssertTrue(s.missingAudioFiles.contains(gone))
+    }
 }
