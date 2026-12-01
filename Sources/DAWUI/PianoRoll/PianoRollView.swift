@@ -11,6 +11,7 @@ public struct PianoRollView: View {
     @State private var preview: [MIDINote]?
     @State private var grid: NoteGrid = .on(.sixteenth)
     @State private var tool: PianoRollTool = .pointer
+    @State private var lowerLane: PianoRollLane = .velocity
     @State private var layout = PianoRollLayout()
     @State private var scrollOrigin: CGPoint = .zero
     @State private var viewport: CGSize = .zero
@@ -35,6 +36,7 @@ public struct PianoRollView: View {
         let track: Track
         let region: Region
         let notes: [MIDINote]
+        var controllers: [MIDIControlEvent] { region.midiControllers }
     }
 
     private var context: Context? {
@@ -77,14 +79,10 @@ public struct PianoRollView: View {
                 gridViewport(c, color: color)
             }
             HStack(spacing: 0) {
-                Text("세기")
-                    .font(SoriFont.caption)
-                    .foregroundStyle(SoriColor.secondaryText)
+                PianoRollLaneMenu(lane: $lowerLane, usedKinds: ControllerLane.usedKinds(in: c.controllers))
                     .frame(width: PianoRollLayout.keyboardWidth, height: PianoRollLayout.velocityLaneHeight)
                     .background(SoriColor.panel)
-                    .accessibilityHidden(true)
-                VelocityLaneView(notes: c.notes, selection: liveSelection, layout: layout, originX: scrollOrigin.x,
-                                 color: color, preview: $preview, onCommit: commit)
+                lowerLaneView(c, selection: liveSelection, color: color)
             }
         }
         .background(SoriColor.background)
@@ -108,6 +106,21 @@ public struct PianoRollView: View {
         .onDeleteCommand { actions(c).delete() }
         .onCopyCommand { actions(c).copy(); return [] }
         .onCutCommand { actions(c).cut(); return [] }
+    }
+
+    @ViewBuilder
+    private func lowerLaneView(_ c: Context, selection liveSelection: Set<UUID>, color: Color) -> some View {
+        switch lowerLane {
+        case .velocity:
+            VelocityLaneView(notes: c.notes, selection: liveSelection, layout: layout, originX: scrollOrigin.x,
+                             color: color, preview: $preview, onCommit: commit)
+        case let .controller(kind):
+            ControllerLaneView(events: c.controllers, kind: kind, layout: layout, originX: scrollOrigin.x,
+                               regionLength: c.region.length, color: color) { edited in
+                store.setControllers(edited, inRegion: regionID, kind: kind)
+            }
+            .id(regionID)
+        }
     }
 
     private func gridViewport(_ c: Context, color: Color) -> some View {
