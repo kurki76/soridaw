@@ -67,6 +67,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         state.cycleStart = settings.cycleStart
         state.cycleEnd = settings.cycleEnd
         state.isMetronomeOn = settings.isMetronomeOn
+        state.isCountingIn = isCountingIn
         return state
     }
 
@@ -139,7 +140,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         // Recording runs linearly (no cycle) from the current position.
         let start = isPlaying ? currentTick : parkedPosition
         recordStartTick = start
-        restartTransport(at: start)
+        restartTransport(at: start, countInFrames: graph.countInFrames(bars: graph.project.countInBars))
         recordPlan = graph.transport.value
     }
 
@@ -210,12 +211,21 @@ public final class LiveAudioEngine: AudioEngineControlling {
         engineTime - graph.transport.value.anchor + Int64(Self.scheduleLookaheadSeconds * graph.sampleRate)
     }
 
-    private func restartTransport(at tick: Tick) {
+    /// True between starting a recording with a count-in and the first recorded sample.
+    private var isCountingIn: Bool {
+        let plan = graph.transport.value
+        return isRecording && plan.isPlaying && plan.hasCountIn && graph.clock.renderedUpTo.load() < plan.anchor
+    }
+
+    /// Starts playback at `tick`. A count-in delays the first sample by `countInFrames`
+    /// while the clock clicks whole bars (the position stays at `tick`).
+    private func restartTransport(at tick: Tick, countInFrames: Int64 = 0) {
         startEngineIfNeeded()
-        let anchor = engineTimeNow() + leadFrames
+        let anchor = engineTimeNow() + leadFrames + max(0, countInFrames)
         parkedPosition = tick
         graph.startTransport(atTick: tick, anchor: anchor, settings: effectiveSettings,
-                             horizon: leadFrames + Int64(Self.scheduleLookaheadSeconds * graph.sampleRate))
+                             horizon: leadFrames + Int64(Self.scheduleLookaheadSeconds * graph.sampleRate),
+                             countInFrames: countInFrames)
         startRefillTimer()
     }
 
