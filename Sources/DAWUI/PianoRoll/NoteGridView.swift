@@ -19,6 +19,7 @@ struct NoteGridView: View {
     let onAudition: (MIDINote) -> Void
     let onFocus: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
     @State private var session: NoteDragSession?
     @State private var marquee: (start: CGPoint, end: CGPoint)?
     @State private var lastClick: (time: Date, location: CGPoint)?
@@ -30,15 +31,16 @@ struct NoteGridView: View {
     @State private var priorSelection: Set<UUID> = []
 
     var body: some View {
-        Canvas { ctx, _ in
+        let palette = ThemePalette(scheme)
+        return Canvas { ctx, _ in
             ctx.translateBy(x: -visibleRect.minX, y: -visibleRect.minY)
-            PianoRollDrawing.drawBackground(ctx, layout: layout, visible: visibleRect)
-            PianoRollDrawing.drawTimeGrid(ctx, layout: layout, visible: visibleRect, signature: signature,
+            PianoRollDrawing.drawBackground(ctx, palette: palette, layout: layout, visible: visibleRect)
+            PianoRollDrawing.drawTimeGrid(ctx, palette: palette, layout: layout, visible: visibleRect, signature: signature,
                                           grid: grid.ticks)
-            PianoRollDrawing.drawRegionEnd(ctx, layout: layout, visible: visibleRect, regionLength: regionLength)
-            PianoRollDrawing.drawNotes(ctx, notes: preview ?? notes, selection: selection, layout: layout,
+            PianoRollDrawing.drawRegionEnd(ctx, palette: palette, layout: layout, visible: visibleRect, regionLength: regionLength)
+            PianoRollDrawing.drawNotes(ctx, palette: palette, notes: preview ?? notes, selection: selection, layout: layout,
                                        visible: visibleRect, color: color)
-            if let marquee { PianoRollDrawing.drawMarquee(ctx, from: marquee.start, to: marquee.end) }
+            if let marquee { PianoRollDrawing.drawMarquee(ctx, palette: palette, from: marquee.start, to: marquee.end) }
         }
         .frame(width: visibleRect.width, height: visibleRect.height)
         .contentShape(Rectangle())

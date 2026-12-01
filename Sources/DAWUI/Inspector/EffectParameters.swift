@@ -2,7 +2,7 @@ import DAWCore
 import Foundation
 
 /// How a normalised 0...1 effect parameter maps to a displayed unit.
-/// Proposed table — see docs/requests/editors-ui-effect-units.md.
+/// Ranges, curves and defaults follow the effect table in docs/ARCHITECTURE.md.
 struct EffectParameterSpec: Identifiable, Equatable {
     enum Unit: Equatable { case decibels, hertz, milliseconds, ratio, percent }
     enum Curve: Equatable { case linear, logarithmic }
@@ -97,10 +97,10 @@ extension EffectParameterSpec {
                 .init(key: "mix", label: "믹스", unit: .percent, range: 0...1, curve: .linear, defaultValue: 0.3),
             ]
         case .distortion:
-            // Lead: rows from the ARCHITECTURE.md contract v2 table. TODO(M2, editors-ui): review labels/UI.
+            // Contract v2 rows: drive is input gain, tone is the output low-pass corner.
             return [
                 .init(key: "drive", label: "드라이브", unit: .decibels, range: 0...40, curve: .linear, defaultValue: 0.3),
-                .init(key: "tone", label: "톤", unit: .hertz, range: 1000...12000, curve: .logarithmic, defaultValue: 0.5),
+                .init(key: "tone", label: "톤 (고역 차단)", unit: .hertz, range: 1000...12000, curve: .logarithmic, defaultValue: 0.5),
                 .init(key: "mix", label: "믹스", unit: .percent, range: 0...1, curve: .linear, defaultValue: 1),
                 .init(key: "output", label: "출력", unit: .decibels, range: -24...6, curve: .linear, defaultValue: 0.8),
             ]
@@ -137,7 +137,7 @@ extension EffectKind {
         case .compressor: return "arrow.down.right.and.arrow.up.left"
         case .delay: return "repeat"
         case .reverb: return "dot.radiowaves.left.and.right"
-        case .distortion: return "bolt"
+        case .distortion: return "flame"
         }
     }
 }

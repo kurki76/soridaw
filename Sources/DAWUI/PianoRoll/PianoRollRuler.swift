@@ -9,6 +9,8 @@ struct PianoRollRuler: View {
     let signature: TimeSignature
     let onSeek: (Tick) -> Void
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         Canvas { ctx, size in
             ctx.translateBy(x: -originX, y: 0)
@@ -29,9 +31,10 @@ struct PianoRollRuler: View {
     }
 
     private func draw(_ ctx: GraphicsContext, visible: CGRect) {
-        ctx.fill(Path(visible), with: .color(EditorStyle.panel))
-        let perBar = BarBeatTick.ticksPerBar(signature)
-        let perBeat = BarBeatTick.ticksPerBeat(signature)
+        let palette = ThemePalette(scheme)
+        ctx.fill(Path(visible), with: .color(palette.panel))
+        let perBar = signature.ticksPerBar
+        let perBeat = signature.ticksPerBeat
         // Ruler ticks are in timeline time so bar lines line up with the arrange view.
         let firstAbs = NoteEditing.snapDown(regionStart + max(0, layout.tick(atX: visible.minX)), grid: perBeat)
         let lastAbs = regionStart + layout.tick(atX: visible.maxX)
@@ -43,10 +46,10 @@ struct PianoRollRuler: View {
             var line = Path()
             line.move(to: CGPoint(x: x, y: isBar ? 4 : visible.height - 6))
             line.addLine(to: CGPoint(x: x, y: visible.height))
-            ctx.stroke(line, with: .color(isBar ? EditorStyle.secondaryText : EditorStyle.divider), lineWidth: 1)
+            ctx.stroke(line, with: .color(isBar ? palette.secondaryText : palette.divider), lineWidth: 1)
             let bar = Int(t / perBar) + 1
             if isBar, (bar - 1) % barLabelEvery == 0 {
-                ctx.draw(Text("\(bar)").font(EditorStyle.numberFont).foregroundColor(EditorStyle.secondaryText),
+                ctx.draw(Text("\(bar)").font(SoriFont.captionNumber).foregroundColor(palette.secondaryText),
                          at: CGPoint(x: x + 3, y: 9), anchor: .leading)
             }
             t += perBeat
@@ -54,6 +57,6 @@ struct PianoRollRuler: View {
         var bottom = Path()
         bottom.move(to: CGPoint(x: visible.minX, y: visible.height - 0.5))
         bottom.addLine(to: CGPoint(x: visible.maxX, y: visible.height - 0.5))
-        ctx.stroke(bottom, with: .color(EditorStyle.divider), lineWidth: 1)
+        ctx.stroke(bottom, with: .color(palette.divider), lineWidth: 1)
     }
 }

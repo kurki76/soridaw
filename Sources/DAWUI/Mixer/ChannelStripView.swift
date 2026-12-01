@@ -13,8 +13,10 @@ struct ChannelStripView: View {
     let store: ProjectStore
     let engine: any AudioEngineControlling
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        VStack(spacing: EditorStyle.spacing) {
+        VStack(spacing: SoriSpacing.m) {
             header
             ScrollView(.vertical) {
                 EffectSlotsView(track: track,
@@ -24,29 +26,26 @@ struct ChannelStripView: View {
             .frame(height: MixerMetrics.effectAreaHeight)
             .scrollIndicators(.never)
 
-            PanControl(pan: track.pan, label: "\(track.name) 팬") { value in
-                update("Pan") { $0.pan = value }
-            }
+            PanControl(pan: track.pan, label: "\(track.name) 팬", edit: liveEdit("Pan") { $0.pan = $1 })
             StripToggles(track: track) { name, change in update(name, change) }
 
             HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: track.volume, label: "\(track.name) 볼륨") { gain in
-                    update("Volume") { $0.volume = min(max(gain, 0), MixerMath.maxGain) }
-                }
+                FaderView(gain: track.volume, label: "\(track.name) 볼륨",
+                          edit: liveEdit("Volume") { $0.volume = min(max($1, 0), MixerMath.maxGain) })
                 PolledMeter(engine: engine, trackID: track.id, label: track.name)
             }
             .frame(maxHeight: .infinity)
 
             Text(MixerMath.formatGain(track.volume))
-                .font(EditorStyle.numberFont)
-                .foregroundStyle(EditorStyle.text)
+                .font(SoriFont.captionNumber)
+                .foregroundStyle(SoriColor.text)
                 .accessibilityHidden(true)
         }
-        .padding(EditorStyle.tightSpacing + 2)
+        .padding(SoriSpacing.s)
         .frame(width: MixerMetrics.stripWidth)
-        .background(isSelected ? Color(hex: 0x232730) : EditorStyle.panel)
+        .background(isSelected ? ThemePalette(scheme).selectedStrip : SoriColor.panel)
         .overlay(alignment: .top) {
-            Rectangle().fill(isSelected ? EditorStyle.accent : .clear).frame(height: 2)
+            Rectangle().fill(isSelected ? SoriColor.accent : .clear).frame(height: 2)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(track.name) 채널")
@@ -58,14 +57,14 @@ struct ChannelStripView: View {
         } label: {
             HStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(EditorStyle.trackColor(track.colorIndex))
+                    .fill(TrackPalette.color(track.colorIndex))
                     .frame(width: 4, height: 14)
                 Image(systemName: track.kind == .instrument ? "pianokeys" : "waveform")
                     .font(.system(size: 10))
-                    .foregroundStyle(EditorStyle.secondaryText)
+                    .foregroundStyle(SoriColor.secondaryText)
                 Text(track.name)
-                    .font(EditorStyle.smallFont.weight(.medium))
-                    .foregroundStyle(EditorStyle.text)
+                    .font(SoriFont.body.weight(.medium))
+                    .foregroundStyle(SoriColor.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -79,6 +78,15 @@ struct ChannelStripView: View {
         store.updateTrack(id: track.id, actionName: actionName, change)
     }
 
+    /// Live track edit: every drag step updates the track, the whole drag is one undo step.
+    private func liveEdit(_ actionName: String,
+                          _ assign: @escaping (inout Track, Double) -> Void) -> LiveEdit<Double> {
+        let store = store, id = track.id
+        return .store(store, actionName) { value in
+            store.updateTrack(id: id, actionName: actionName) { assign(&$0, value) }
+        }
+    }
+
     private func focusEffect(_ id: UUID) {
         store.selection.trackID = track.id
         EditorFocus.shared.effectSlotID = id
@@ -90,15 +98,17 @@ struct StripToggles: View {
     let track: Track
     let onChange: (_ actionName: String, _ change: (inout Track) -> Void) -> Void
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         HStack(spacing: 3) {
-            toggle("M", isOn: track.isMuted, on: EditorStyle.accent, label: "뮤트") {
+            toggle("M", isOn: track.isMuted, on: SoriColor.accent, label: "뮤트") {
                 onChange("Mute") { $0.isMuted.toggle() }
             }
-            toggle("S", isOn: track.isSoloed, on: EditorStyle.positive, label: "솔로") {
+            toggle("S", isOn: track.isSoloed, on: SoriColor.positive, label: "솔로") {
                 onChange("Solo") { $0.isSoloed.toggle() }
             }
-            toggle("R", isOn: track.isRecordArmed, on: EditorStyle.record, label: "녹음 대기") {
+            toggle("R", isOn: track.isRecordArmed, on: SoriColor.record, label: "녹음 대기") {
                 onChange("Record Arm") { $0.isRecordArmed.toggle() }
             }
         }
@@ -109,10 +119,10 @@ struct StripToggles: View {
         Button(action: action) {
             Text(letter)
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(isOn ? EditorStyle.background : EditorStyle.secondaryText)
+                .foregroundStyle(isOn ? SoriColor.background : SoriColor.secondaryText)
                 .frame(width: 22, height: 18)
-                .background(isOn ? color : Color.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 3))
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(isOn ? color : EditorStyle.divider))
+                .background(isOn ? color : ThemePalette(scheme).well, in: RoundedRectangle(cornerRadius: SoriRadius.small))
+                .overlay(RoundedRectangle(cornerRadius: SoriRadius.small).stroke(isOn ? color : SoriColor.divider))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(track.name) \(label)")
@@ -127,26 +137,27 @@ struct MasterStripView: View {
     let engine: any AudioEngineControlling
 
     var body: some View {
-        VStack(spacing: EditorStyle.spacing) {
+        VStack(spacing: SoriSpacing.m) {
             Text("마스터")
-                .font(EditorStyle.smallFont.weight(.semibold))
-                .foregroundStyle(EditorStyle.text)
+                .font(SoriFont.body.weight(.semibold))
+                .foregroundStyle(SoriColor.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             Spacer().frame(height: MixerMetrics.effectAreaHeight)
             HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: store.project.masterVolume, label: "마스터 볼륨") { store.setMasterVolume($0) }
+                FaderView(gain: store.project.masterVolume, label: "마스터 볼륨",
+                          edit: .store(store, "Master Volume") { store.setMasterVolume($0) })
                 PolledMeter(engine: engine, trackID: nil, label: "마스터")
             }
             .frame(maxHeight: .infinity)
             Text(MixerMath.formatGain(store.project.masterVolume))
-                .font(EditorStyle.numberFont)
-                .foregroundStyle(EditorStyle.text)
+                .font(SoriFont.captionNumber)
+                .foregroundStyle(SoriColor.text)
                 .accessibilityHidden(true)
         }
-        .padding(EditorStyle.tightSpacing + 2)
+        .padding(SoriSpacing.s)
         .frame(width: MixerMetrics.stripWidth)
-        .background(EditorStyle.panel)
+        .background(SoriColor.panel)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("마스터 채널")
     }

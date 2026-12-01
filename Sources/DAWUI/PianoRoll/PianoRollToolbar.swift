@@ -20,10 +20,10 @@ struct PianoRollToolbar: View {
     let actions: PianoRollActions
 
     var body: some View {
-        HStack(spacing: EditorStyle.spacing) {
+        HStack(spacing: SoriSpacing.m) {
             Text(title)
-                .font(EditorStyle.bodyFont.weight(.medium))
-                .foregroundStyle(EditorStyle.text)
+                .font(SoriFont.label.weight(.medium))
+                .foregroundStyle(SoriColor.text)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
 
@@ -56,29 +56,29 @@ struct PianoRollToolbar: View {
             iconButton("붙여넣기", "doc.on.clipboard", actions.paste).disabled(!canPaste)
             iconButton("삭제", "trash", actions.delete).disabled(selectionCount == 0)
 
-            Spacer(minLength: EditorStyle.spacing)
+            Spacer(minLength: SoriSpacing.m)
 
             Text(selectionCount > 0 ? "\(selectionCount)개 선택" : "")
-                .font(EditorStyle.numberFont)
-                .foregroundStyle(EditorStyle.secondaryText)
+                .font(SoriFont.captionNumber)
+                .foregroundStyle(SoriColor.secondaryText)
 
             Image(systemName: "arrow.left.and.right")
-                .foregroundStyle(EditorStyle.secondaryText)
+                .foregroundStyle(SoriColor.secondaryText)
                 .accessibilityHidden(true)
             Slider(value: $layout.pixelsPerQuarter, in: PianoRollLayout.zoomRange)
                 .frame(width: 90)
                 .accessibilityLabel("가로 확대")
             Image(systemName: "arrow.up.and.down")
-                .foregroundStyle(EditorStyle.secondaryText)
+                .foregroundStyle(SoriColor.secondaryText)
                 .accessibilityHidden(true)
             Slider(value: $layout.keyHeight, in: PianoRollLayout.keyHeightRange)
                 .frame(width: 60)
                 .accessibilityLabel("세로 확대")
         }
         .controlSize(.small)
-        .padding(.horizontal, EditorStyle.spacing)
+        .padding(.horizontal, SoriSpacing.m)
         .frame(height: 32)
-        .background(EditorStyle.panel)
+        .soriPanel()
     }
 
     private func iconButton(_ label: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {

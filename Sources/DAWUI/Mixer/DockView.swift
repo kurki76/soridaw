@@ -10,9 +10,9 @@ public enum DockTab: String, CaseIterable, Identifiable, Sendable {
 
 /// Bottom dock content for `RootView`: Piano Roll / Mixer tabs.
 ///
-/// The piano roll shows the selected MIDI region (or the last one shown). Post
-/// `DockView.openPianoRoll` with the region's `UUID` as `object` to switch to it
-/// (arrange-ui uses this on region double-click).
+/// The piano roll shows the selected MIDI region (or the last one shown). It switches to a region on
+/// `.soriOpenPianoRoll` (posted by the arrange view on double-click; only for this dock's store) and on
+/// `DockView.openPianoRoll` with the region's `UUID` as `object`.
 public struct DockView: View {
     public static let openPianoRoll = Notification.Name("SoriDAW.DockView.openPianoRoll")
 
@@ -46,7 +46,7 @@ public struct DockView: View {
     public var body: some View {
         VStack(spacing: 0) {
             tabBar
-            Rectangle().fill(EditorStyle.divider).frame(height: 1)
+                .soriHairline(.bottom)
             switch tab.wrappedValue {
             case .pianoRoll:
                 if let id = pianoRollRegionID {
@@ -60,13 +60,27 @@ public struct DockView: View {
                 MixerView(store: store, engine: engine)
             }
         }
-        .background(EditorStyle.background)
+        .background(SoriColor.background)
         .onReceive(NotificationCenter.default.publisher(for: Self.openPianoRoll)) { note in
-            guard let id = note.object as? UUID, store.region(id: id) != nil else { return }
-            pinnedRegionID = id
-            store.selection.regionIDs = [id]
-            tab.wrappedValue = .pianoRoll
+            if let id = note.object as? UUID { open(id) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .soriOpenPianoRoll)) { note in
+            if let id = Self.regionID(fromOpenRequest: note, for: store) { open(id) }
+        }
+    }
+
+    /// Region of a `.soriOpenPianoRoll` notification, or nil when it was posted for another store
+    /// (another window) or carries no region id.
+    static func regionID(fromOpenRequest note: Notification, for store: ProjectStore) -> UUID? {
+        guard let sender = note.object as? ProjectStore, sender === store else { return nil }
+        return note.userInfo?[SoriNotificationKey.regionID] as? UUID
+    }
+
+    private func open(_ id: UUID) {
+        guard store.region(id: id) != nil else { return }
+        pinnedRegionID = id
+        if store.selection.regionIDs != [id] { store.selection.regionIDs = [id] }
+        tab.wrappedValue = .pianoRoll
     }
 
     private var tabBar: some View {
@@ -77,12 +91,12 @@ public struct DockView: View {
                     tab.wrappedValue = item
                 } label: {
                     Label(item.title, systemImage: item.symbolName)
-                        .font(EditorStyle.smallFont.weight(isActive ? .semibold : .regular))
-                        .foregroundStyle(isActive ? EditorStyle.text : EditorStyle.secondaryText)
+                        .font(SoriFont.body.weight(isActive ? .semibold : .regular))
+                        .foregroundStyle(isActive ? SoriColor.text : SoriColor.secondaryText)
                         .padding(.horizontal, 10)
-                        .frame(height: 26)
+                        .frame(height: SoriLayout.dockTabBarHeight)
                         .overlay(alignment: .bottom) {
-                            Rectangle().fill(isActive ? EditorStyle.accent : .clear).frame(height: 2)
+                            Rectangle().fill(isActive ? SoriColor.accent : .clear).frame(height: 2)
                         }
                         .contentShape(Rectangle())
                 }
@@ -92,8 +106,8 @@ public struct DockView: View {
             }
             Spacer()
         }
-        .padding(.horizontal, EditorStyle.spacing)
-        .background(EditorStyle.panel)
+        .padding(.horizontal, SoriSpacing.m)
+        .background(SoriColor.panel)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("도크 탭")
     }

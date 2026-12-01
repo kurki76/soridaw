@@ -41,7 +41,7 @@ public struct InspectorView: View {
             }
         }
         .frame(minWidth: 220)
-        .background(EditorStyle.panel)
+        .soriPanel()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("인스펙터")
     }
@@ -52,12 +52,12 @@ public struct InspectorView: View {
         InspectorSection(title: "트랙") {
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(EditorStyle.trackColor(track.colorIndex))
+                    .fill(TrackPalette.color(track.colorIndex))
                     .frame(width: 4, height: 16)
                     .accessibilityHidden(true)
                 Text(track.kind == .instrument ? "악기 트랙" : "오디오 트랙")
-                    .font(EditorStyle.captionFont)
-                    .foregroundStyle(EditorStyle.secondaryText)
+                    .font(SoriFont.caption)
+                    .foregroundStyle(SoriColor.secondaryText)
             }
             CommitTextField(label: "이름", value: track.name) { text in
                 let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -79,8 +79,8 @@ public struct InspectorView: View {
         } else if regions.count > 1 {
             InspectorSection(title: "리전") {
                 Text("리전 \(regions.count)개 선택됨")
-                    .font(EditorStyle.smallFont)
-                    .foregroundStyle(EditorStyle.secondaryText)
+                    .font(SoriFont.body)
+                    .foregroundStyle(SoriColor.secondaryText)
             }
         }
     }
@@ -95,23 +95,23 @@ public struct InspectorView: View {
                 return true
             }
             CommitTextField(label: "시작",
-                            value: BarBeatTick(position: region.start, signature: signature).positionString) { text in
-                guard let start = BarBeatTick.parsePosition(text, signature: signature) else { return false }
+                            value: BarBeatText.position(region.start, signature: signature)) { text in
+                guard let start = BarBeatText.parsePosition(text, signature: signature) else { return false }
                 store.moveRegion(id: region.id, toTrack: trackID, start: start)
                 return true
             }
             CommitTextField(label: "길이",
-                            value: BarBeatTick.durationString(region.length, signature: signature)) { text in
-                guard let length = BarBeatTick.parseDuration(text, signature: signature) else { return false }
+                            value: BarBeatText.duration(region.length, signature: signature)) { text in
+                guard let length = BarBeatText.parseDuration(text, signature: signature) else { return false }
                 store.resizeRegion(id: region.id, start: region.start, length: length)
                 return true
             }
             Text(regionTimeSummary(region))
-                .font(EditorStyle.numberFont)
-                .foregroundStyle(EditorStyle.secondaryText)
+                .font(SoriFont.captionNumber)
+                .foregroundStyle(SoriColor.secondaryText)
             Text("마디.박.틱 형식 (길이는 마디.박.틱 수)")
-                .font(EditorStyle.captionFont)
-                .foregroundStyle(EditorStyle.secondaryText.opacity(0.8))
+                .font(SoriFont.caption)
+                .foregroundStyle(SoriColor.secondaryText.opacity(0.8))
         }
     }
 
@@ -140,12 +140,13 @@ public struct InspectorView: View {
                 let spec = parameter.spec
                 ParameterSlider(label: spec.label,
                                 normalized: spec.normalized(forValue: parameter.unitValue(in: patch)),
-                                format: spec.format(normalized:)) { n in
+                                format: spec.format(normalized:),
+                                edit: .store(store, "Edit Synth") { n in
                     store.updateTrack(id: track.id, actionName: "Edit Synth") { t in
                         guard let current = t.synth else { return }
                         t.synth = parameter.applying(unitValue: spec.value(forNormalized: n), to: current)
                     }
-                }
+                })
             }
         }
     }
@@ -158,8 +159,8 @@ public struct InspectorView: View {
         return InspectorSection(title: "이펙트") {
             if track.effects.isEmpty {
                 Text("믹서에서 이펙트를 추가하세요")
-                    .font(EditorStyle.smallFont)
-                    .foregroundStyle(EditorStyle.secondaryText)
+                    .font(SoriFont.body)
+                    .foregroundStyle(SoriColor.secondaryText)
             } else {
                 Picker("편집할 이펙트", selection: Binding(get: { focused?.id }, set: { focus.effectSlotID = $0 })) {
                     Text("선택 안 함").tag(UUID?.none)
@@ -175,7 +176,7 @@ public struct InspectorView: View {
     }
 
     private func effectEditor(_ slot: EffectSlot, track: Track) -> some View {
-        VStack(alignment: .leading, spacing: EditorStyle.spacing) {
+        VStack(alignment: .leading, spacing: SoriSpacing.m) {
             Toggle("우회", isOn: Binding(get: { slot.isBypassed }, set: { _ in
                 store.updateTrack(id: track.id, actionName: "Bypass Effect") {
                     $0.effects = EffectChainEditing.togglingBypass(slot.id, in: $0.effects)
@@ -183,17 +184,18 @@ public struct InspectorView: View {
             }))
             .toggleStyle(.switch)
             .controlSize(.mini)
-            .font(EditorStyle.smallFont)
+            .font(SoriFont.body)
             .accessibilityLabel("\(slot.kind.displayName) 우회")
 
             ForEach(EffectParameterSpec.specs(for: slot.kind)) { spec in
                 ParameterSlider(label: spec.label,
                                 normalized: EffectParameterSpec.normalized(slot, key: spec.key),
-                                format: spec.format(normalized:)) { n in
+                                format: spec.format(normalized:),
+                                edit: .store(store, "Edit Effect") { n in
                     store.updateTrack(id: track.id, actionName: "Edit Effect") {
                         $0.effects = EffectChainEditing.setting(spec.key, to: n, slot: slot.id, in: $0.effects)
                     }
-                }
+                })
             }
         }
         .opacity(slot.isBypassed ? 0.6 : 1)

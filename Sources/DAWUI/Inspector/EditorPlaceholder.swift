@@ -6,17 +6,17 @@ struct EditorPlaceholder: View {
     let message: String
 
     var body: some View {
-        VStack(spacing: EditorStyle.spacing) {
+        VStack(spacing: SoriSpacing.m) {
             Image(systemName: symbol)
                 .font(.system(size: 22, weight: .light))
-                .foregroundStyle(EditorStyle.secondaryText)
+                .foregroundStyle(SoriColor.secondaryText)
                 .accessibilityHidden(true)
             Text(message)
-                .font(EditorStyle.bodyFont)
-                .foregroundStyle(EditorStyle.secondaryText)
+                .font(SoriFont.label)
+                .foregroundStyle(SoriColor.secondaryText)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(EditorStyle.background)
+        .background(SoriColor.background)
         .accessibilityElement(children: .combine)
     }
 }

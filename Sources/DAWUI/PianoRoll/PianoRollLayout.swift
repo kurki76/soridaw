@@ -30,7 +30,7 @@ struct PianoRollLayout: Equatable {
     }
 
     func contentWidth(regionLength: Tick, signature: TimeSignature) -> CGFloat {
-        x(regionLength + Self.trailingBars * BarBeatTick.ticksPerBar(signature))
+        x(regionLength + Self.trailingBars * signature.ticksPerBar)
     }
 
     func rect(for note: MIDINote) -> CGRect {

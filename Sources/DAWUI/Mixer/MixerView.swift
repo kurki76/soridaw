@@ -24,12 +24,12 @@ public struct MixerView: View {
                         }
                     }
                 }
-                .background(EditorStyle.divider)
+                .background(SoriColor.divider)
             }
-            Rectangle().fill(EditorStyle.divider).frame(width: 2)
+            Rectangle().fill(SoriColor.divider).frame(width: 2)
             MasterStripView(store: store, engine: engine)
         }
-        .background(EditorStyle.background)
+        .background(SoriColor.background)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("믹서")
     }

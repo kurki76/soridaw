@@ -9,7 +9,7 @@ public struct PianoRollView: View {
 
     @State private var selection: Set<UUID> = []
     @State private var preview: [MIDINote]?
-    @State private var grid: NoteGrid = .sixteenth
+    @State private var grid: NoteGrid = .on(.sixteenth)
     @State private var tool: PianoRollTool = .pointer
     @State private var layout = PianoRollLayout()
     @State private var scrollOrigin: CGPoint = .zero
@@ -17,6 +17,7 @@ public struct PianoRollView: View {
     @State private var pinchBase: PianoRollLayout?
     @State private var auditions: [UInt8: Task<Void, Never>] = [:]
     @FocusState private var isFocused: Bool
+    @Environment(\.colorScheme) private var scheme
 
     private static let auditionDuration: Duration = .milliseconds(180)
 
@@ -53,14 +54,14 @@ public struct PianoRollView: View {
     // MARK: Layout
 
     private func editor(_ c: Context) -> some View {
-        let color = EditorStyle.trackColor(c.track.colorIndex)
+        let color = TrackPalette.color(c.track.colorIndex, scheme: scheme)
         let liveSelection = selection.intersection(Set(c.notes.map(\.id)))
         return VStack(spacing: 0) {
             PianoRollToolbar(title: "\(c.track.name) · \(c.region.name)", selectionCount: liveSelection.count,
                              canPaste: !NoteClipboard.notes.isEmpty, tool: $tool, grid: $grid, layout: $layout,
                              actions: actions(c))
             HStack(spacing: 0) {
-                EditorStyle.panel.frame(width: PianoRollLayout.keyboardWidth, height: PianoRollLayout.rulerHeight)
+                SoriColor.panel.frame(width: PianoRollLayout.keyboardWidth, height: PianoRollLayout.rulerHeight)
                 PianoRollRuler(layout: layout, originX: scrollOrigin.x, regionStart: c.region.start,
                                signature: store.project.timeSignature) { engine.seek(to: $0) }
             }
@@ -73,16 +74,16 @@ public struct PianoRollView: View {
             }
             HStack(spacing: 0) {
                 Text("세기")
-                    .font(EditorStyle.captionFont)
-                    .foregroundStyle(EditorStyle.secondaryText)
+                    .font(SoriFont.caption)
+                    .foregroundStyle(SoriColor.secondaryText)
                     .frame(width: PianoRollLayout.keyboardWidth, height: PianoRollLayout.velocityLaneHeight)
-                    .background(EditorStyle.panel)
+                    .background(SoriColor.panel)
                     .accessibilityHidden(true)
                 VelocityLaneView(notes: c.notes, selection: liveSelection, layout: layout, originX: scrollOrigin.x,
                                  color: color, preview: $preview, onCommit: commit)
             }
         }
-        .background(EditorStyle.background)
+        .background(SoriColor.background)
         .onScrollWheel { handleWheel($0, c) }
         .simultaneousGesture(
             MagnifyGesture()
@@ -186,7 +187,7 @@ public struct PianoRollView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
             let x = layout.x(engine.transport.position - regionStart) - scrollOrigin.x
             Rectangle()
-                .fill(EditorStyle.accent)
+                .fill(SoriColor.accent)
                 .frame(width: 1.5, height: height)
                 .offset(x: x)
                 .opacity(x >= 0 ? 1 : 0)

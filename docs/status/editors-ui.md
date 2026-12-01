@@ -33,7 +33,7 @@
   - 입력이 잘못되면 되돌린다. 여러 개 선택하면 개수만 표시한다. 표시하는 트랙의 리전만 보여 준다.
 - 신스: 파형(사인/톱니/사각/삼각), 어택·디케이·릴리스(ms, 로그), 서스테인(%), 컷오프(Hz/kHz, 로그).
 - 이펙트: 편집할 슬롯 선택, 우회, 파라미터를 단위로 표시(`docs/requests/editors-ui-effect-units.md` 표).
-- 슬라이더는 놓을 때 한 번 커밋한다. VoiceOver 조절 동작은 ±5%.
+- 슬라이더는 드래그 중 실시간 반영, 실행취소는 한 단계(M2). VoiceOver 조절 동작은 ±5%.
 
 ### 4. 도크 — `DockView(store:engine:tab:)`
 - `피아노롤` / `믹서` 탭. 탭을 직접 제어하려면 `Binding<DockTab>`을 넘긴다(선택).
@@ -55,14 +55,25 @@
   - 스크린샷으로 레이아웃을 확인했다.
 - 독립 코드 리뷰에서 나온 10건(스크롤 핸들러 갱신, 오프그리드 클릭 스냅, 인스펙터 트랙·리전 불일치 등)을 모두 고쳤다.
 
+## M2 1단계 — 통합 후속 (`docs/requests/lead-integration-followups.md` editors-ui 항목)
+- **Theme 토큰**: `EditorStyle.swift`를 지우고 `SoriColor`·`ThemePalette(scheme)`(Canvas)·`TrackPalette`·`SoriFont`·`SoriSpacing`·
+  `SoriRadius`·`SoriLayout`·`.soriPanel()`·`.soriHairline(_:)`로 바꿨다. 도크·믹서·피아노롤·인스펙터가 라이트/다크를 따른다.
+  토큰이 없는 편집기 전용 음영(페이더 홈, 건반, 페이더 손잡이, 선택된 스트립)은 `Inspector/EditorPalette.swift`의
+  `ThemePalette` 확장에 다크·라이트 값으로 둔다. 임시 트랙 팔레트는 지웠다. 라이트 모드 앱 스크린샷에서 도크·인스펙터가 어레인지와 맞는 것을 확인했다.
+- **TimeGrid**: `NoteGrid`는 DAWCore `Grid`를 감싼다(선택지·라벨 동일). 스냅은 DAWCore `snap(_:step:mode:)`,
+  인스펙터의 마디.박.틱 문자열은 `BarBeatText`(DAWCore `BarBeatTick`·`TimeSignature` 사용). 지역 `BarBeatTick`은 지웠다.
+- **실시간 드래그**: 페이더·팬·인스펙터 슬라이더가 `LiveEdit`로 `store.beginGesture`/`endGesture`를 쓴다.
+  드래그 중 소리가 바뀌고 실행취소는 한 단계. 취소된 제스처도 `endGesture`로 닫는다. 더블클릭·VoiceOver 조절은 한 단계 커밋.
+- **도크 알림**: `DockView`가 `.soriOpenPianoRoll`을 직접 받는다(`object`가 자기 `ProjectStore`일 때만, `userInfo[regionID]`).
+  `DockView.openPianoRoll`도 그대로 동작한다. → 리드: 앱의 `PianoRollBridge`를 지워도 된다(둘 다 와도 중복 처리 없음).
+- **디스토션**: 키·범위·곡선·기본값은 ARCHITECTURE.md 표 그대로(테스트로 고정). 라벨 `톤 (고역 차단)`, 아이콘 `flame`.
+- 테스트: DAWUITests(Swift Testing) 47개 13개 스위트. 새 파일 `Tests/DAWUITests/EditorsIntegrationTests.swift`
+  (LiveEdit 실행취소 1단계·전이, 도크 알림 store 필터, 디스토션 표).
+
 ## 미완료 / 다른 워크스페이스 의존
-- **Theme 토큰**: `Theme/`이 아직 없어서 `Inspector/EditorStyle.swift`에 DESIGN.md 값을 지역 상수로 두었다(`TODO(theme)`).
-  - 라이트 모드는 아직 대응하지 않았다(다크 고정 값).
-  - 트랙 팔레트 8색은 임시값이다. arrange-ui 병합 후 교체한다.
-- **실행취소 그룹화**: 믹서 페이더·팬과 인스펙터 슬라이더는 놓을 때만 커밋하므로 드래그 중에는 소리가 바뀌지 않는다.
-  core-model의 `beginGesture`/`endGesture`가 들어오면 실시간 반영으로 바꾼다.
-- 스냅 격자(`NoteGrid`)·마디.박.틱(`BarBeatTick`)·양자화는 지역 구현이다. core-model 유틸이 들어오면 교체한다.
-- 이펙트 단위 표는 제안 상태다. 리드가 ARCHITECTURE.md에 확정하고 audio-engine이 같은 매핑을 써야 한다.
+- M2 2단계(오디오 트랙 입력 채널·모니터링, 페이드 ms 입력, 믹서 입력 표시)는 core-model API 이후 진행한다.
+- 앱의 `PianoRollBridge` 삭제는 리드 몫(`Sources/SoriDAW/`).
+- 이펙트 단위 표는 ARCHITECTURE.md에 확정됨. audio-engine `EffectMapping` 정렬은 audio-engine 항목.
 - `DockView`는 소유 경로 제약 때문에 `Sources/DAWUI/Mixer/DockView.swift`에 있다.
 
 ## 알려진 문제
@@ -72,3 +83,5 @@
   → arrange-ui에 포커스 기반 활성화를 요청했다(`docs/requests/editors-ui-integration.md`).
 - 노트 클립보드는 앱 내부 메모리라 시스템 대지(pasteboard)와 공유하지 않는다.
 - `EditorFocus.shared`(편집 중인 이펙트 슬롯)는 앱 전역 싱글턴이라 창이 여러 개면 공유된다.
+- 인스펙터 `Slider`에서 macOS가 `onEditingChanged(true)`보다 값 설정을 먼저 보내는 경우가 있으면 첫 값이 별도 실행취소 단계가 될 수 있다(수동 확인 못 함).
+- 드래그마다 프로젝트 전체가 `onChange`로 엔진에 전달된다. 무거우면 엔진 쪽 차등 적용이나 UI 쪽 스로틀이 필요하다.

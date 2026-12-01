@@ -61,9 +61,9 @@ private struct ClipIndicator: View {
         Button(action: onReset) {
             Text("CLIP")
                 .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(isClipped ? EditorStyle.text : EditorStyle.secondaryText.opacity(0.5))
+                .foregroundStyle(isClipped ? SoriColor.text : SoriColor.secondaryText.opacity(0.5))
                 .frame(maxWidth: .infinity, minHeight: 12)
-                .background(isClipped ? EditorStyle.record : EditorStyle.divider,
+                .background(isClipped ? SoriColor.record : SoriColor.divider,
                             in: RoundedRectangle(cornerRadius: 2))
         }
         .buttonStyle(.plain)
@@ -79,34 +79,37 @@ struct MeterBars: View {
     let holdLeft: Double
     let holdRight: Double
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        Canvas { ctx, size in
+        let palette = ThemePalette(scheme)
+        return Canvas { ctx, size in
             let gap: CGFloat = 2
             let barWidth = (size.width - gap) / 2
-            drawBar(ctx, x: 0, width: barWidth, height: size.height, level: left, hold: holdLeft)
-            drawBar(ctx, x: barWidth + gap, width: barWidth, height: size.height, level: right, hold: holdRight)
+            drawBar(ctx, palette: palette, x: 0, width: barWidth, height: size.height, level: left, hold: holdLeft)
+            drawBar(ctx, palette: palette, x: barWidth + gap, width: barWidth, height: size.height, level: right, hold: holdRight)
         }
         .frame(width: 10)
     }
 
-    private func drawBar(_ ctx: GraphicsContext, x: CGFloat, width: CGFloat, height: CGFloat,
+    private func drawBar(_ ctx: GraphicsContext, palette: ThemePalette, x: CGFloat, width: CGFloat, height: CGFloat,
                          level: Double, hold: Double) {
-        ctx.fill(Path(CGRect(x: x, y: 0, width: width, height: height)), with: .color(Color.black.opacity(0.35)))
+        ctx.fill(Path(CGRect(x: x, y: 0, width: width, height: height)), with: .color(palette.well))
         let zeroY = height * (1 - MixerMath.meterPosition(forDB: 0))
         let warnY = height * (1 - MixerMath.meterPosition(forDB: -6))
         let top = height * (1 - level)
         // Segment colours: positive below -6 dB, accent to 0 dB, record colour above 0 dB.
         let segments: [(from: CGFloat, to: CGFloat, color: Color)] = [
-            (max(top, warnY), height, EditorStyle.positive),
-            (max(top, zeroY), warnY, EditorStyle.accent),
-            (top, zeroY, EditorStyle.record),
+            (max(top, warnY), height, palette.positive),
+            (max(top, zeroY), warnY, palette.accent),
+            (top, zeroY, palette.record),
         ]
         for s in segments where s.to > s.from {
             ctx.fill(Path(CGRect(x: x, y: s.from, width: width, height: s.to - s.from)), with: .color(s.color))
         }
         if hold > 0 {
             let y = height * (1 - hold)
-            let color = y < zeroY ? EditorStyle.record : EditorStyle.text
+            let color = y < zeroY ? palette.record : palette.text
             ctx.fill(Path(CGRect(x: x, y: y, width: width, height: 1.5)), with: .color(color))
         }
     }
