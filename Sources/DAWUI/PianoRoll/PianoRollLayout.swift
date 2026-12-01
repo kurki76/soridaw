@@ -52,4 +52,25 @@ struct PianoRollLayout: Equatable {
         let names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
         return "\(names[((pitch % 12) + 12) % 12])\(pitch / 12 - 1)"
     }
+
+    // MARK: Scrolling (the piano roll scrolls itself; see ScrollWheelMonitor)
+
+    /// Keeps the viewport inside the content.
+    static func clamp(origin: CGPoint, viewport: CGSize, content: CGSize) -> CGPoint {
+        CGPoint(x: min(max(0, origin.x), max(0, content.width - viewport.width)),
+                y: min(max(0, origin.y), max(0, content.height - viewport.height)))
+    }
+
+    /// Horizontal zoom by `factor`, keeping the tick under viewport x `anchorX` in place.
+    func zoomed(by factor: CGFloat, originX: CGFloat, anchorX: CGFloat) -> (layout: PianoRollLayout, originX: CGFloat) {
+        var next = self
+        next.pixelsPerQuarter = min(max(pixelsPerQuarter * factor, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+        let anchorTicks = (originX + anchorX) / pixelsPerTick
+        return (next, anchorTicks * next.pixelsPerTick - anchorX)
+    }
+
+    /// Vertical origin that centres `pitch` in a viewport of `height`.
+    func originY(centering pitch: Int, viewportHeight: CGFloat) -> CGFloat {
+        y(pitch: pitch) + keyHeight / 2 - viewportHeight / 2
+    }
 }

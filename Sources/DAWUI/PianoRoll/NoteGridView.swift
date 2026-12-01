@@ -2,8 +2,8 @@ import AppKit
 import DAWCore
 import SwiftUI
 
-/// The scrollable note grid. Full content size for scrolling and gestures; the Canvas itself
-/// is viewport-sized and pinned to `visibleRect` so long regions stay cheap to draw.
+/// The note grid viewport. `visibleRect` is the content rect being shown; drawing and
+/// hit-testing translate by its origin, so long regions stay cheap to draw.
 struct NoteGridView: View {
     let notes: [MIDINote]
     @Binding var preview: [MIDINote]?
@@ -26,26 +26,18 @@ struct NoteGridView: View {
     @State private var isConsumed = false
     @State private var priorSelection: Set<UUID> = []
 
-    private var contentWidth: CGFloat { layout.contentWidth(regionLength: regionLength, signature: signature) }
-
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Canvas { ctx, _ in
-                ctx.translateBy(x: -visibleRect.minX, y: -visibleRect.minY)
-                PianoRollDrawing.drawBackground(ctx, layout: layout, visible: visibleRect)
-                PianoRollDrawing.drawTimeGrid(ctx, layout: layout, visible: visibleRect, signature: signature,
-                                              grid: grid.ticks)
-                PianoRollDrawing.drawRegionEnd(ctx, layout: layout, visible: visibleRect, regionLength: regionLength)
-                PianoRollDrawing.drawNotes(ctx, notes: preview ?? notes, selection: selection, layout: layout,
-                                           visible: visibleRect, color: color)
-                if let marquee { PianoRollDrawing.drawMarquee(ctx, from: marquee.start, to: marquee.end) }
-            }
-            .frame(width: visibleRect.width, height: visibleRect.height)
-            .offset(x: visibleRect.minX, y: visibleRect.minY)
-            .allowsHitTesting(false)
+        Canvas { ctx, _ in
+            ctx.translateBy(x: -visibleRect.minX, y: -visibleRect.minY)
+            PianoRollDrawing.drawBackground(ctx, layout: layout, visible: visibleRect)
+            PianoRollDrawing.drawTimeGrid(ctx, layout: layout, visible: visibleRect, signature: signature,
+                                          grid: grid.ticks)
+            PianoRollDrawing.drawRegionEnd(ctx, layout: layout, visible: visibleRect, regionLength: regionLength)
+            PianoRollDrawing.drawNotes(ctx, notes: preview ?? notes, selection: selection, layout: layout,
+                                       visible: visibleRect, color: color)
+            if let marquee { PianoRollDrawing.drawMarquee(ctx, from: marquee.start, to: marquee.end) }
         }
-        .frame(width: contentWidth, height: layout.contentHeight, alignment: .topLeading)
-        .background(EditorStyle.background)
+        .frame(width: visibleRect.width, height: visibleRect.height)
         .contentShape(Rectangle())
         .gesture(dragGesture)
         .accessibilityElement(children: .ignore)
@@ -59,13 +51,15 @@ struct NoteGridView: View {
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                if session == nil, !isConsumed { begin(at: value.startLocation) }
+                let start = contentPoint(value.startLocation)
+                let location = contentPoint(value.location)
+                if session == nil, !isConsumed { begin(at: start) }
                 guard !isConsumed, var current = session else { return }
-                current.update(to: gridPoint(value.location), grid: snapGrid)
+                current.update(to: gridPoint(location), grid: snapGrid)
                 session = current
                 preview = current.notes
                 selection = current.selection
-                if case .marquee = current.mode { marquee = (value.startLocation, value.location) }
+                if case .marquee = current.mode { marquee = (start, location) }
             }
             .onEnded { _ in end() }
     }
@@ -73,6 +67,11 @@ struct NoteGridView: View {
     /// Grid step honouring the ⌘ "free" modifier (DESIGN.md: ⌘ disables snap).
     private var snapGrid: Tick? {
         NSEvent.modifierFlags.contains(.command) ? nil : grid.ticks
+    }
+
+    /// Viewport point → content point.
+    private func contentPoint(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: p.x + visibleRect.minX, y: p.y + visibleRect.minY)
     }
 
     private func gridPoint(_ p: CGPoint) -> GridPoint {

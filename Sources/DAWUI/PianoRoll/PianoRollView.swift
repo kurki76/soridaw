@@ -13,10 +13,11 @@ public struct PianoRollView: View {
     @State private var tool: PianoRollTool = .pointer
     @State private var layout = PianoRollLayout()
     @State private var scrollOrigin: CGPoint = .zero
+    @State private var viewport: CGSize = .zero
+    @State private var pinchBase: PianoRollLayout?
     @FocusState private var isFocused: Bool
 
     private static let auditionDuration: Duration = .milliseconds(180)
-    private static let scrollSpace = "PianoRollScroll"
 
     public init(store: ProjectStore, engine: any AudioEngineControlling, regionID: UUID) {
         self.store = store
@@ -67,7 +68,7 @@ public struct PianoRollView: View {
                                   highlighted: Set(c.notes.filter { liveSelection.contains($0.id) }.map { Int($0.pitch) }),
                                   onNoteOn: { engine.noteOn(trackID: c.track.id, pitch: UInt8($0), velocity: 100) },
                                   onNoteOff: { engine.noteOff(trackID: c.track.id, pitch: UInt8($0)) })
-                gridScroll(c, color: color)
+                gridViewport(c, color: color)
             }
             HStack(spacing: 0) {
                 Text("세기")
@@ -81,6 +82,17 @@ public struct PianoRollView: View {
             }
         }
         .background(EditorStyle.background)
+        .onScrollWheel { handleWheel($0, c) }
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    let base = pinchBase ?? layout
+                    if pinchBase == nil { pinchBase = base }
+                    zoom(by: base.pixelsPerQuarter * value.magnification / layout.pixelsPerQuarter, c)
+                }
+                .onEnded { _ in pinchBase = nil }
+        )
+        .onChange(of: layout.keyHeight) { _, _ in scrollOrigin = clamped(scrollOrigin, c) }
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
@@ -90,52 +102,65 @@ public struct PianoRollView: View {
         .onCutCommand { actions(c).cut(); return [] }
     }
 
-    private func gridScroll(_ c: Context, color: Color) -> some View {
+    private func gridViewport(_ c: Context, color: Color) -> some View {
         GeometryReader { geo in
-            ScrollViewReader { proxy in
-                ScrollView([.horizontal, .vertical]) {
-                    ZStack(alignment: .topLeading) {
-                        pitchAnchors
-                        NoteGridView(notes: c.notes, preview: $preview, selection: $selection, layout: layout,
-                                     regionLength: c.region.length, signature: store.project.timeSignature,
-                                     grid: grid, tool: tool, color: color,
-                                     visibleRect: CGRect(origin: scrollOrigin, size: geo.size),
-                                     onCommit: commit, onAudition: { audition($0, trackID: c.track.id) },
-                                     onFocus: { isFocused = true })
-                        playhead(regionStart: c.region.start, height: geo.size.height)
-                    }
-                    .background(GeometryReader { inner in
-                        Color.clear.preference(key: ScrollOriginKey.self,
-                                               value: inner.frame(in: .named(Self.scrollSpace)).origin)
-                    })
-                }
-                .coordinateSpace(name: Self.scrollSpace)
-                .onPreferenceChange(ScrollOriginKey.self) { scrollOrigin = CGPoint(x: -$0.x, y: -$0.y) }
-                .onAppear { proxy.scrollTo(Self.centerPitch(c.notes), anchor: UnitPoint(x: 0, y: 0.5)) }
-                .onChange(of: regionID) { _, _ in
-                    proxy.scrollTo(Self.centerPitch(context?.notes ?? []), anchor: UnitPoint(x: 0, y: 0.5))
-                }
+            ZStack(alignment: .topLeading) {
+                NoteGridView(notes: c.notes, preview: $preview, selection: $selection, layout: layout,
+                             regionLength: c.region.length, signature: store.project.timeSignature,
+                             grid: grid, tool: tool, color: color,
+                             visibleRect: CGRect(origin: scrollOrigin, size: geo.size),
+                             onCommit: commit, onAudition: { audition($0, trackID: c.track.id) },
+                             onFocus: { isFocused = true })
+                playhead(regionStart: c.region.start, height: geo.size.height)
             }
+            .clipped()
+            .onAppear { viewport = geo.size; scrollToNotes(c) }
+            .onChange(of: geo.size) { _, size in
+                viewport = size
+                scrollOrigin = clamped(scrollOrigin, c)
+            }
+            .onChange(of: regionID) { _, _ in scrollToNotes(context ?? c) }
         }
     }
 
-    /// One invisible row per pitch so the view can scroll to the notes on appear.
-    private var pitchAnchors: some View {
-        VStack(spacing: 0) {
-            ForEach((0..<PianoRollLayout.pitchCount).reversed(), id: \.self) { pitch in
-                Color.clear.frame(width: 1, height: layout.keyHeight).id(pitch)
-            }
+    private func contentSize(_ c: Context) -> CGSize {
+        CGSize(width: layout.contentWidth(regionLength: c.region.length, signature: store.project.timeSignature),
+               height: layout.contentHeight)
+    }
+
+    private func clamped(_ origin: CGPoint, _ c: Context) -> CGPoint {
+        PianoRollLayout.clamp(origin: origin, viewport: viewport, content: contentSize(c))
+    }
+
+    /// Centres the notes vertically and returns to the region start.
+    private func scrollToNotes(_ c: Context) {
+        let y = layout.originY(centering: Self.centerPitch(c.notes), viewportHeight: viewport.height)
+        scrollOrigin = clamped(CGPoint(x: 0, y: y), c)
+    }
+
+    private func handleWheel(_ delta: ScrollWheelDelta, _ c: Context) {
+        if delta.isZoom {
+            zoom(by: 1 + delta.dy / 200, c)
+            return
         }
-        .accessibilityHidden(true)
+        scrollOrigin = clamped(CGPoint(x: scrollOrigin.x - delta.dx, y: scrollOrigin.y - delta.dy), c)
+    }
+
+    /// Horizontal zoom anchored at the viewport centre.
+    private func zoom(by factor: CGFloat, _ c: Context) {
+        guard factor.isFinite, factor > 0 else { return }
+        let result = layout.zoomed(by: factor, originX: scrollOrigin.x, anchorX: viewport.width / 2)
+        layout = result.layout
+        scrollOrigin = clamped(CGPoint(x: result.originX, y: scrollOrigin.y), c)
     }
 
     private func playhead(regionStart: Tick, height: CGFloat) -> some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-            let x = layout.x(engine.transport.position - regionStart)
+            let x = layout.x(engine.transport.position - regionStart) - scrollOrigin.x
             Rectangle()
                 .fill(EditorStyle.accent)
                 .frame(width: 1.5, height: height)
-                .offset(x: x, y: scrollOrigin.y)
+                .offset(x: x)
                 .opacity(x >= 0 ? 1 : 0)
         }
         .allowsHitTesting(false)
@@ -239,11 +264,6 @@ public struct PianoRollView: View {
         }
         return .handled
     }
-}
-
-private struct ScrollOriginKey: PreferenceKey {
-    static let defaultValue: CGPoint = .zero
-    static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) { value = nextValue() }
 }
 
 #Preview("피아노롤") {

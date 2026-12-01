@@ -26,6 +26,8 @@ struct FaderView: View {
                 thumb
                     .offset(x: Self.scaleWidth + 2, y: CGFloat(1 - position) * travel)
             }
+            // Children are positioned with offsets, so size the hit area explicitly.
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .gesture(drag(travel: travel))
             .onTapGesture(count: 2) { onCommit(1) }
