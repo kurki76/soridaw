@@ -30,6 +30,16 @@ public struct ArrangeView: View {
 
         VStack(spacing: 0) {
             HStack(spacing: 0) {
+                tempoHeader
+                    .frame(width: headerWidth)
+                    .soriHairline(.trailing)
+                TempoLaneView(store: store, ui: ui, onActivate: activate)
+            }
+            .frame(height: SoriLayout.tempoLaneHeight)
+            .background(SoriColor.panel)
+            .soriHairline(.bottom)
+
+            HStack(spacing: 0) {
                 ArrangeToolbar(store: store, ui: ui)
                     .frame(width: headerWidth)
                     .soriHairline(.trailing)
@@ -117,6 +127,18 @@ public struct ArrangeView: View {
         }
     }
 
+    private var tempoHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("박자").frame(height: SoriLayout.tempoLaneHeight / 2)
+            Text("템포").frame(height: SoriLayout.tempoLaneHeight / 2)
+        }
+        .font(SoriFont.caption)
+        .foregroundStyle(SoriColor.secondaryText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, SoriSpacing.m)
+        .help("템포·박자 레인: 빈 곳을 더블클릭해 추가, 깃발을 드래그해 이동, 더블클릭해 편집")
+    }
+
     private var markerHeader: some View {
         let session = SoriSession(store: store, engine: engine, ui: ui)
         return HStack(spacing: SoriSpacing.xs) {
@@ -162,7 +184,8 @@ public struct ArrangeView: View {
 
     /// Point → timeline-viewport coordinates.
     private func timelinePoint(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: p.x - headerWidth, y: p.y - SoriLayout.rulerHeight - SoriLayout.markerLaneHeight)
+        CGPoint(x: p.x - headerWidth,
+                y: p.y - SoriLayout.tempoLaneHeight - SoriLayout.rulerHeight - SoriLayout.markerLaneHeight)
     }
 
     private func handleScroll(_ event: NSEvent, _ p: CGPoint) -> Bool {

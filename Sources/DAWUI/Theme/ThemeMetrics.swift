@@ -46,7 +46,7 @@ public enum SoriLayout {
     public static let regionHeaderHeight: CGFloat = 15
     public static let regionEdgeHitWidth: CGFloat = 6
     /// Tempo & meter lane above the ruler.
-    public static let tempoLaneHeight: CGFloat = 22
+    public static let tempoLaneHeight: CGFloat = 34
     /// One take row under an expanded region.
     public static let takeRowHeight: CGFloat = 26
     /// One automation lane under a track.
