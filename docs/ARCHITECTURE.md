@@ -93,7 +93,7 @@
 | `Track` | `sends: [Send]` | [] | 버스 센드(레벨 선형 0...2, 프리/포스트 페이더) |
 | `Track` | `outputBusID` | nil | nil = 마스터. 버스 → 버스 출력은 없음 |
 | `Track` | `automation`, `automationMode` | [], `.read` | 오토메이션 레인과 모드(off/read/touch/latch) |
-| `Bus` | `effects`, `automation` | [] | 버스 이펙트·오토메이션 |
+| `Bus` | `effects`, `automation`, `automationMode`(v3.1) | [], `.read` | 버스 이펙트·오토메이션·모드 |
 | `Region` | `takes`, `compSegments` | [] | 테이크와 컴핑. 세그먼트가 있으면 `content` 대신 세그먼트를 재생, 빈 구간은 무음 |
 | `Region` | `midiControllers` | [] | CC·피치벤드·프레셔(값 정규화: CC 0...1, 벤드 -1...1) |
 | `EffectKind` | `.chorus`, `.limiter`, `.gate` | — | 위 이펙트 표 |

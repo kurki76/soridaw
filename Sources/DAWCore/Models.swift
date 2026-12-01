@@ -249,6 +249,22 @@ public struct Bus: Codable, Hashable, Identifiable, Sendable {
         self.id = id; self.name = name; self.colorIndex = colorIndex
         self.volume = 1; self.pan = 0; self.isMuted = false; self.effects = []; self.automation = []
     }
+
+    // v3.1 (optional in JSON so earlier v3 files decode).
+    private var storedAutomationMode: AutomationMode?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, colorIndex, volume, pan, isMuted, effects, automation
+        case storedAutomationMode = "automationMode"
+    }
+}
+
+public extension Bus {
+    /// v3.1: how this bus's automation is played/recorded (same rules as `Track.automationMode`).
+    var automationMode: AutomationMode {
+        get { storedAutomationMode ?? .read }
+        set { storedAutomationMode = newValue == .read ? nil : newValue }
+    }
 }
 
 /// v3: a track → bus send.

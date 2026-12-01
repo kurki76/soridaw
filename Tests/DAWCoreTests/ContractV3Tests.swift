@@ -87,6 +87,15 @@ final class ContractV3Tests: XCTestCase {
         XCTAssertEqual(decoded, p)
     }
 
+    func testBusAutomationModeIsOptionalInJSON() throws {
+        let legacy = #"{"id":"6F1C1B0E-1D53-4C39-9E7E-3C2C33C1A009","name":"FX","colorIndex":0,"volume":1,"pan":0,"isMuted":false,"effects":[],"automation":[]}"#
+        var bus = try JSONDecoder().decode(Bus.self, from: Data(legacy.utf8))
+        XCTAssertEqual(bus.automationMode, .read)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(bus), as: UTF8.self).contains("automationMode"))
+        bus.automationMode = .touch
+        XCTAssertEqual(try JSONDecoder().decode(Bus.self, from: try JSONEncoder().encode(bus)).automationMode, .touch)
+    }
+
     func testAutomationInterpolation() {
         var lane = AutomationLane(target: .volume)
         XCTAssertNil(lane.value(at: 0))
