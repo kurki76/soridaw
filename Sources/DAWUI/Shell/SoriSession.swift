@@ -68,8 +68,9 @@ public struct SoriSession {
         let undo = store.undoManager
         undo.beginUndoGrouping()
         for id in ids { store.splitRegion(id: id, at: tick) }
-        undo.endUndoGrouping()
+        // ProjectStore turns groupsByEvent off, so the name must be set while the group is open.
         undo.setActionName("Split Region")
+        undo.endUndoGrouping()
     }
 
     public func deleteSelection() {

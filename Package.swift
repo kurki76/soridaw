@@ -21,5 +21,6 @@ let package = Package(
         .executableTarget(name: "SoriDAW", dependencies: ["DAWCore", "DAWAudio", "DAWUI"]),
         .testTarget(name: "DAWCoreTests", dependencies: ["DAWCore"]),
         .testTarget(name: "DAWAudioTests", dependencies: ["DAWAudio"]),
+        .testTarget(name: "DAWUITests", dependencies: ["DAWUI", "DAWCore"]),
     ]
 )
