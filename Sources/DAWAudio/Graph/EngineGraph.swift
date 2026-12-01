@@ -176,7 +176,9 @@ final class EngineGraph {
         var referenced = Set<URL>()
         for track in project.tracks {
             for region in track.regions {
-                if case let .audio(file, _) = region.content {
+                let used = region.compSegments.isEmpty ? [region.content]
+                    : region.takes.filter { take in region.compSegments.contains { $0.takeID == take.id } }.map(\.content)
+                for case let .audio(file, _) in used {
                     referenced.insert(AudioFileCache.resolve(file: file, bundleURL: bundleURL))
                 }
             }
