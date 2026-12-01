@@ -36,7 +36,7 @@
 - 검증: `Tests/SoriDAWTests/M2ScenarioTests`(가져오기→페이드→디스토션→마커→파형→저장→다시 열기→동일 바운스),
   하드웨어 녹음은 `SORIDAW_HARDWARE_TESTS=1`로 통과.
 
-M3 설계 초안: `docs/milestones/M3.md`.
+M3 설계: `docs/milestones/M3.md`(진행 중). M4 설계 초안: `docs/milestones/M4.md`.
 
 완료 기준: 오디오 인터페이스의 2번 입력에 꽂은 기타를 모니터링하며 1마디 카운트인 후 모노로 녹음 →
 실제 파형 표시 → 페이드 적용 → 디스토션 → 마커로 구간 표시 → 저장 후 다시 열어 동일하게 재생.
