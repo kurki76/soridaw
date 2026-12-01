@@ -40,6 +40,15 @@ public struct ArrangeView: View {
             .soriHairline(.bottom)
 
             HStack(spacing: 0) {
+                markerHeader
+                    .frame(width: headerWidth)
+                    .soriHairline(.trailing)
+                MarkerLaneView(store: store, engine: engine, ui: ui, onActivate: activate)
+            }
+            .frame(height: SoriLayout.markerLaneHeight)
+            .background(SoriColor.panel)
+
+            HStack(spacing: 0) {
                 TrackHeaderColumn(store: store, engine: engine, ui: ui)
                     .frame(width: headerWidth)
                     .soriHairline(.trailing)
@@ -108,6 +117,26 @@ public struct ArrangeView: View {
         }
     }
 
+    private var markerHeader: some View {
+        let session = SoriSession(store: store, engine: engine, ui: ui)
+        return HStack(spacing: SoriSpacing.xs) {
+            Text("마커").font(SoriFont.caption).foregroundStyle(SoriColor.secondaryText)
+            Spacer(minLength: 0)
+            markerButton("chevron.left", label: "이전 마커로 (⌥⌘[)") { session.goToPreviousMarker() }
+            markerButton("chevron.right", label: "다음 마커로 (⌥⌘])") { session.goToNextMarker() }
+            markerButton("plus", label: "재생헤드에 마커 추가 (⌥⌘M)") { session.addMarkerAtPlayhead() }
+        }
+        .padding(.horizontal, SoriSpacing.m)
+    }
+
+    private func markerButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
+            .buttonStyle(.borderless)
+            .foregroundStyle(SoriColor.secondaryText)
+            .help(label)
+            .accessibilityLabel(label)
+    }
+
     // MARK: Drag & drop
 
     /// Finder files dropped on the timeline (`location` is in viewport coordinates).
@@ -133,7 +162,7 @@ public struct ArrangeView: View {
 
     /// Point → timeline-viewport coordinates.
     private func timelinePoint(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: p.x - headerWidth, y: p.y - SoriLayout.rulerHeight)
+        CGPoint(x: p.x - headerWidth, y: p.y - SoriLayout.rulerHeight - SoriLayout.markerLaneHeight)
     }
 
     private func handleScroll(_ event: NSEvent, _ p: CGPoint) -> Bool {

@@ -34,6 +34,8 @@ public enum SoriFont {
 public enum SoriLayout {
     public static let transportHeight: CGFloat = 46
     public static let rulerHeight: CGFloat = 30
+    /// Marker lane under the ruler.
+    public static let markerLaneHeight: CGFloat = 18
     public static let trackHeaderWidth: CGFloat = 232
     public static let inspectorWidth: CGFloat = 280
     public static let dockDefaultHeight: CGFloat = 260
