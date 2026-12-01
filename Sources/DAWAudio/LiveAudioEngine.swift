@@ -16,24 +16,34 @@ public final class LiveAudioEngine: AudioEngineControlling {
     /// Longest the main thread waits for the first render after (re)starting the engine.
     static let renderWaitSeconds = 0.25
 
-    private let engine = AVAudioEngine()
-    private var graph: EngineGraph
+    let engine = AVAudioEngine()
+    private(set) var graph: EngineGraph
     private var settings = TransportSettings()
     private var parkedPosition: Tick = 0
     private var refillTimer: Timer?
     private var configurationObserver: NSObjectProtocol?
 
     // Recording
-    private var isRecording = false
+    private(set) var isRecording = false
     private var recordStartTick: Tick = 0
     /// Transport plan in force when recording began; input timestamps are mapped with it.
     private var recordPlan: TransportPlan?
-    private var audioTakes: [AudioTake] = []
     private var midiTakes: [UUID: MIDITake] = [:]
-    private var inputTapInstalled = false
-    private var isInputEnabled = false
-    private var pendingRecordedRegions: [UUID: Region] = [:]
+    var pendingRecordedRegions: [UUID: Region] = [:]
     private let waveforms = WaveformCache()
+
+    // Input (see LiveAudioEngine+Input.swift)
+    let inputRings = SnapshotBox<InputRing>(InputRing.silent)
+    var capture: InputCapture?
+    var deviceObserver: AudioDeviceObserver?
+    let takeWriter = TakeWriter()
+    var hasAudioTakes = false
+    /// Capture was started for a recording before the microphone permission was answered.
+    var capturesBeforePermission = false
+    /// When false the input device is never opened (tests without hardware).
+    var isInputCaptureEnabled = true
+    public internal(set) var inputDevices: [AudioInputDevice] = []
+    public internal(set) var selectedInputDeviceID: String?
 
     /// Most recent non-fatal problem (unreadable file, engine start failure, ...).
     public private(set) var lastError: EngineError?
@@ -41,13 +51,15 @@ public final class LiveAudioEngine: AudioEngineControlling {
     public var onError: ((EngineError) -> Void)?
 
     public init(sampleRate: Double = 48_000) {
-        graph = EngineGraph(engine: engine, sampleRate: sampleRate, installsMeters: true)
+        graph = EngineGraph(engine: engine, sampleRate: sampleRate, installsMeters: true, inputRings: inputRings)
         engine.prepare()
         startEngineIfNeeded()
         configurationObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.handleConfigurationChange() }
         }
+        inputDevices = AudioDeviceCatalog.inputDevices()
+        deviceObserver = AudioDeviceObserver { [weak self] in self?.handleInputDevicesChange() }
     }
 
     deinit {
@@ -81,6 +93,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         let tick = currentTick
         let update = graph.apply(project: project, bundleURL: bundleURL)
         graph.loadErrors.forEach(report)
+        updateCapture()
         guard wasPlaying else { return }
         if update.timingChanged {
             // The take's timeline mapping is no longer valid: close it before re-anchoring.
@@ -149,6 +162,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         pendingRecordedRegions = [:]
         if isRecording { regions.merge(finishRecording()) { $1 } }
         stop()
+        updateCapture()
         return regions
     }
 
@@ -166,7 +180,9 @@ public final class LiveAudioEngine: AudioEngineControlling {
 
     public func meter(for trackID: UUID?) -> MeterLevel {
         guard let trackID else { return graph.masterMeter.level }
-        return graph.strips[trackID]?.meter.level ?? MeterLevel()
+        guard let strip = graph.strips[trackID] else { return MeterLevel() }
+        if strip.kind == .audio, strip.track.isRecordArmed { return inputMeter(for: strip.track) }
+        return strip.meter.level
     }
 
     public func bounce(to url: URL, from start: Tick, to end: Tick) async throws {
@@ -277,7 +293,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         graph.stopTransport(atTick: tick, settings: settings)
         engine.stop()
         graph.teardown()
-        graph = EngineGraph(engine: engine, sampleRate: sampleRate, installsMeters: true)
+        graph = EngineGraph(engine: engine, sampleRate: sampleRate, installsMeters: true, inputRings: inputRings)
         graph.apply(project: project, bundleURL: bundleURL)
         graph.loadErrors.forEach(report)
         parkedPosition = tick
@@ -285,59 +301,14 @@ public final class LiveAudioEngine: AudioEngineControlling {
         if wasPlaying { restartTransport(at: tick) }
     }
 
-    private func report(_ error: EngineError) {
+    func report(_ error: EngineError) {
         lastError = error
         onError?(error)
     }
 
     // MARK: - Recording internals
 
-    private func beginAudioCapture(for tracks: [Track]) throws {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .denied, .restricted:
-            throw EngineError.microphonePermissionDenied
-        case .notDetermined:
-            // Ask now; until the user answers the input delivers silence.
-            AVCaptureDevice.requestAccess(for: .audio) { _ in }
-        default:
-            break
-        }
-        if !isInputEnabled { enableInput() }
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else {
-            throw EngineError.renderFailed("No audio input device is available")
-        }
-        let (folder, isInBundle) = try recordingFolder()
-        do {
-            audioTakes = try tracks.map { track in
-                let name = RecordingMath.fileName(trackName: track.name)
-                let url = folder.appendingPathComponent(name)
-                return try AudioTake(trackID: track.id, url: url, storedName: isInBundle ? name : url.path, format: format)
-            }
-        } catch {
-            audioTakes = []
-            throw EngineError.renderFailed("Could not create recording file: \(error.localizedDescription)")
-        }
-        let takes = audioTakes
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, time in
-            for take in takes { take.append(buffer, at: time) }
-        }
-        inputTapInstalled = true
-    }
-
-    /// The input node joins the I/O unit only when first used; the engine restarts once for that.
-    private func enableInput() {
-        let wasPlaying = isPlaying
-        let tick = currentTick
-        engine.stop()
-        _ = engine.inputNode
-        isInputEnabled = true
-        startEngineIfNeeded()
-        if wasPlaying { restartTransport(at: tick) }
-    }
-
-    private func recordingFolder() throws -> (URL, Bool) {
+    func recordingFolder() throws -> (URL, Bool) {
         let folder: URL
         let isInBundle = graph.bundleURL != nil
         if let bundleURL = graph.bundleURL {
@@ -354,42 +325,12 @@ public final class LiveAudioEngine: AudioEngineControlling {
     }
 
     /// Ends capture and builds regions. Leaves the transport running.
-    private func finishRecording() -> [UUID: Region] {
+    func finishRecording() -> [UUID: Region] {
         let stopTick = currentTick
         let plan = recordPlan ?? graph.transport.value
         recordPlan = nil
         isRecording = false
-        if inputTapInstalled {
-            engine.inputNode.removeTap(onBus: 0)
-            inputTapInstalled = false
-        }
-        var regions: [UUID: Region] = [:]
-        let tempo = graph.tempo
-        let recordStart = tempo.samples(at: recordStartTick)
-        // Round-trip compensation: what the performer heard was output-latency late, and the
-        // captured audio arrives input-latency late.
-        let latency = audioTakes.isEmpty ? 0 : engine.inputNode.presentationLatency + engine.outputNode.presentationLatency
-        let stamp = graph.clock.latestStamp()
-        for take in audioTakes {
-            let captured = take.finish()
-            if captured.failures > 0 { report(.renderFailed("Some recorded audio could not be written")) }
-            var inputStart = recordStart
-            let host = captured.firstHostTime
-            if host != 0, let stamp {
-                let engineTime = RecordingMath.engineTime(ofHostTime: host, stamp: stamp, sampleRate: tempo.sampleRate)
-                inputStart = plan.startPosition + (engineTime - plan.anchor)
-            }
-            inputStart -= Int64((latency * tempo.sampleRate).rounded())
-            let name = graph.project.tracks.first { $0.id == take.trackID }?.name ?? "Take"
-            if let region = RecordingMath.audioRegion(name: name, storedName: take.storedName, frames: captured.frames,
-                                                      fileSampleRate: take.sampleRate, inputStart: inputStart,
-                                                      recordStart: recordStart, tempo: tempo) {
-                regions[take.trackID] = region
-            } else {
-                try? FileManager.default.removeItem(at: take.url)
-            }
-        }
-        audioTakes = []
+        var regions = finishAudioTakes(recordStartTick: recordStartTick, plan: plan)
         for (trackID, var take) in midiTakes {
             take.closeAll(at: stopTick)
             let name = graph.project.tracks.first { $0.id == trackID }?.name ?? "Take"

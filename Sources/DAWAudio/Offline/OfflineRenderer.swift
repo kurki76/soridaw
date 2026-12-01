@@ -12,7 +12,8 @@ final class OfflineRenderer {
     let engine = AVAudioEngine()
     let graph: EngineGraph
 
-    init(project: Project, bundleURL: URL?) throws {
+    /// `inputRings` attaches live-input monitor nodes (tests only; bounces never monitor).
+    init(project: Project, bundleURL: URL?, inputRings: SnapshotBox<InputRing>? = nil) throws {
         let sampleRate = project.sampleRate > 0 ? project.sampleRate : 48_000
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else {
             throw EngineError.renderFailed("Unsupported sample rate \(sampleRate)")
@@ -22,7 +23,7 @@ final class OfflineRenderer {
         } catch {
             throw EngineError.renderFailed("Manual rendering unavailable: \(error.localizedDescription)")
         }
-        graph = EngineGraph(engine: engine, sampleRate: sampleRate, installsMeters: false)
+        graph = EngineGraph(engine: engine, sampleRate: sampleRate, installsMeters: false, inputRings: inputRings)
         graph.apply(project: project, bundleURL: bundleURL)
         if let error = graph.loadErrors.first { throw error }
         do {
