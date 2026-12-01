@@ -1,0 +1,186 @@
+import AppKit
+import DAWCore
+import Foundation
+
+/// Everything one window needs to act on: the document, the engine and view state.
+/// Shared by keyboard handling, menu commands (`SoriCommands`) and the transport bar.
+@MainActor
+public struct SoriSession {
+    public let store: ProjectStore
+    public let engine: any AudioEngineControlling
+    public let ui: ArrangeViewState
+
+    public init(store: ProjectStore, engine: any AudioEngineControlling, ui: ArrangeViewState) {
+        self.store = store; self.engine = engine; self.ui = ui
+    }
+
+    var transport: TransportState { engine.transport }
+
+    // MARK: Transport
+
+    public func togglePlay() {
+        if transport.isRecording { finishRecording() } else if transport.isPlaying { engine.stop() } else { engine.play() }
+    }
+
+    /// Stops; when already stopped, returns to the start.
+    public func stop() {
+        if transport.isRecording { finishRecording() } else if transport.isPlaying { engine.stop() } else { engine.seek(to: 0) }
+    }
+
+    public func returnToStart() { engine.seek(to: 0) }
+
+    public func toggleRecord() {
+        if transport.isRecording { finishRecording(); return }
+        do { try engine.startRecording() } catch { ui.present(error) }
+    }
+
+    public func toggleCycle() {
+        let t = transport
+        engine.setCycle(enabled: !t.isCycleEnabled, start: t.cycleStart, end: t.cycleEnd)
+    }
+
+    public func toggleMetronome() { engine.setMetronome(!transport.isMetronomeOn) }
+
+    /// Stops recording and inserts the captured regions as one undo step.
+    private func finishRecording() {
+        let captured = engine.stopRecording()
+        guard !captured.isEmpty else { return }
+        store.apply("Record") { p in
+            for (trackID, region) in captured {
+                guard let i = p.tracks.firstIndex(where: { $0.id == trackID }) else { continue }
+                p.tracks[i].regions.append(region)
+            }
+        }
+        store.selection.regionIDs = Set(captured.values.map(\.id))
+    }
+
+    // MARK: Editing
+
+    /// Splits the selected regions at the playhead; with nothing selected, splits whatever
+    /// crosses the playhead on the selected track.
+    public func splitAtPlayhead() {
+        let tick = transport.position
+        var ids = Array(store.selection.regionIDs)
+        if ids.isEmpty, let tid = store.selection.trackID, let track = store.track(id: tid) {
+            ids = RegionEdits.regionsCrossing(tick, in: track)
+        }
+        guard !ids.isEmpty else { return }
+        let undo = store.undoManager
+        undo.beginUndoGrouping()
+        for id in ids { store.splitRegion(id: id, at: tick) }
+        undo.endUndoGrouping()
+        undo.setActionName("Split Region")
+    }
+
+    public func deleteSelection() {
+        let ids = store.selection.regionIDs
+        guard !ids.isEmpty else { return }
+        store.deleteRegions(ids: ids)
+    }
+
+    public func selectAllRegions() {
+        store.selection.regionIDs = Set(store.project.tracks.flatMap { $0.regions.map(\.id) })
+    }
+
+    public var canUndo: Bool { store.undoManager.canUndo }
+    public var canRedo: Bool { store.undoManager.canRedo }
+
+    public func undo() {
+        guard store.undoManager.canUndo else { return }
+        store.undoManager.undo()
+        pruneSelection()
+    }
+
+    public func redo() {
+        guard store.undoManager.canRedo else { return }
+        store.undoManager.redo()
+        pruneSelection()
+    }
+
+    private func pruneSelection() {
+        let ids = store.selection.regionIDs.filter { store.region(id: $0) != nil }
+        if ids != store.selection.regionIDs { store.selection.regionIDs = ids }
+        if let tid = store.selection.trackID, store.track(id: tid) == nil { store.selection.trackID = nil }
+    }
+
+    public func addTrack(_ kind: TrackKind) { store.addTrack(kind: kind) }
+
+    /// Shows the region in the dock's piano roll (MIDI regions) and notifies listeners.
+    public func openRegion(_ id: UUID) {
+        store.selection.regionIDs = [id]
+        if case .midi = store.region(id: id)?.region.content {
+            ui.pianoRollRegionID = id
+            ui.isDockVisible = true
+        }
+        NotificationCenter.default.post(name: .soriOpenPianoRoll, object: store,
+                                        userInfo: [SoriNotificationKey.regionID: id])
+    }
+
+    // MARK: Files
+
+    public func save() {
+        guard let url = store.bundleURL else { saveAs(); return }
+        write(to: url)
+    }
+
+    public func saveAs() {
+        guard let url = ProjectFilePanels.chooseSaveLocation(defaultName: store.project.name) else { return }
+        write(to: url)
+    }
+
+    private func write(to url: URL) {
+        do {
+            try store.save(to: url)
+            engine.load(project: store.project, bundleURL: url)
+        } catch {
+            ui.errorMessage = "저장하지 못했습니다: \(error.localizedDescription)"
+        }
+    }
+
+    /// Bounces the cycle range when cycling, otherwise the whole song.
+    public func bounce() {
+        guard !ui.isBouncing else { return }
+        let t = transport
+        let range: (Tick, Tick) = t.isCycleEnabled && t.cycleEnd > t.cycleStart
+            ? (t.cycleStart, t.cycleEnd) : (0, store.project.endTick)
+        guard range.1 > range.0 else {
+            ui.errorMessage = "바운스할 구간이 비어 있습니다. 리전을 추가하거나 사이클 구간을 정해 주세요."
+            return
+        }
+        guard let url = ProjectFilePanels.chooseBounceLocation(defaultName: store.project.name) else { return }
+        let engine = engine, ui = ui
+        ui.isBouncing = true
+        Task { @MainActor in
+            defer { ui.isBouncing = false }
+            do {
+                try await engine.bounce(to: url, from: range.0, to: range.1)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                ui.present(error)
+            }
+        }
+    }
+
+    // MARK: Keyboard (single-key shortcuts; text fields are excluded by the caller)
+
+    enum KeyCode {
+        static let space: UInt16 = 49, delete: UInt16 = 51, forwardDelete: UInt16 = 117, home: UInt16 = 115
+        static let r: UInt16 = 15, c: UInt16 = 8, k: UInt16 = 40
+    }
+
+    /// Handles Space / R / C / K / Delete / Home. Uses key codes so it works with any input source.
+    func handleKey(_ event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard mods.isEmpty else { return false }
+        switch event.keyCode {
+        case KeyCode.space: togglePlay()
+        case KeyCode.r: toggleRecord()
+        case KeyCode.c: toggleCycle()
+        case KeyCode.k: toggleMetronome()
+        case KeyCode.delete, KeyCode.forwardDelete: deleteSelection()
+        case KeyCode.home: returnToStart()
+        default: return false
+        }
+        return true
+    }
+}
