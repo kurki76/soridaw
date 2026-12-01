@@ -39,7 +39,7 @@ final class SynthCore: @unchecked Sendable {
 
     /// Builds the source node whose render block drives this synth.
     func makeSourceNode(format: AVAudioFormat) -> AVAudioSourceNode {
-        AVAudioSourceNode(format: format) { [unowned self] _, timestamp, frameCount, bufferList in
+        AVAudioSourceNode(format: format) { _, timestamp, frameCount, bufferList in
             self.render(blockStart: Int64(timestamp.pointee.mSampleTime),
                         frameCount: Int(frameCount),
                         output: UnsafeMutableAudioBufferListPointer(bufferList))

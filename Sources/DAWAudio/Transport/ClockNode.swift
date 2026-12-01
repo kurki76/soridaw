@@ -35,7 +35,7 @@ final class ClockCore: @unchecked Sendable {
     }
 
     func makeSourceNode(format: AVAudioFormat) -> AVAudioSourceNode {
-        AVAudioSourceNode(format: format) { [unowned self] _, timestamp, frameCount, bufferList in
+        AVAudioSourceNode(format: format) { _, timestamp, frameCount, bufferList in
             let stamp = timestamp.pointee
             let hostTime = stamp.mFlags.contains(.hostTimeValid) ? stamp.mHostTime : 0
             self.render(blockStart: Int64(stamp.mSampleTime), hostTime: hostTime, frameCount: Int(frameCount),
