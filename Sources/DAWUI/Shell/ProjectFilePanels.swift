@@ -35,13 +35,25 @@ enum ProjectFilePanels {
         return url
     }
 
-    static func chooseBounceLocation(defaultName: String) -> URL? {
+    static func chooseExportFile(defaultName: String, format: ExportFormat) -> URL? {
         let panel = NSSavePanel()
-        panel.title = "바운스"
-        panel.prompt = "바운스"
-        panel.nameFieldStringValue = "\(defaultName).wav"
-        panel.allowedContentTypes = [.wav]
+        panel.title = "내보내기"
+        panel.prompt = "내보내기"
+        panel.nameFieldStringValue = "\(defaultName).\(format.fileExtension)"
+        if let type = UTType(filenameExtension: format.fileExtension) { panel.allowedContentTypes = [type] }
         panel.canCreateDirectories = true
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Folder for stem files (one file per track).
+    static func chooseStemFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = "스템을 저장할 폴더"
+        panel.prompt = "여기에 내보내기"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
         return panel.runModal() == .OK ? panel.url : nil
     }
 

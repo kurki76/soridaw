@@ -69,6 +69,9 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
             Text(ui.errorMessage ?? "")
         }
         .overlay(alignment: .bottomLeading) { if ui.isBouncing { bouncingBadge } }
+        .sheet(isPresented: Binding(get: { ui.isExportPresented }, set: { ui.isExportPresented = $0 })) {
+            ExportSheet(session: session)
+        }
         .onAppear(perform: connectEngine)
         .onChange(of: ObjectIdentifier(store)) { _, _ in
             ui.waveforms.reset()
@@ -99,7 +102,7 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
     private var bouncingBadge: some View {
         HStack(spacing: SoriSpacing.s) {
             ProgressView().controlSize(.small)
-            Text("바운스 중…").font(SoriFont.body)
+            Text("내보내는 중…").font(SoriFont.body)
         }
         .padding(.horizontal, SoriSpacing.l)
         .padding(.vertical, SoriSpacing.s)
