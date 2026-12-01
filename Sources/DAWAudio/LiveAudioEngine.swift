@@ -153,7 +153,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         // Recording runs linearly (no cycle) from the current position.
         let start = isPlaying ? currentTick : parkedPosition
         recordStartTick = start
-        restartTransport(at: start, countInFrames: graph.countInFrames(bars: graph.project.countInBars))
+        restartTransport(at: start, countInFrames: graph.countInFrames(bars: graph.project.countInBars, at: start))
         recordPlan = graph.transport.value
     }
 

@@ -98,14 +98,13 @@ final class ClockCore: @unchecked Sendable {
         if plan.isMetronomeOn {
             for chunk in PlaybackChunks(plan: plan, blockStart: blockStart, frameCount: frameCount) {
                 let chunkEnd = chunk.timelineStart + Int64(chunk.frameCount)
-                var beat = Int64((Double(chunk.timelineStart) / plan.samplesPerBeat).rounded(.down))
-                while beatTime(beat, plan) < chunk.timelineStart { beat += 1 }
-                while beatTime(beat, plan) < chunkEnd {
-                    let offset = chunk.frameOffset + Int(beatTime(beat, plan) - chunk.timelineStart)
+                var beat = plan.grid.nextBeat(atOrAfter: chunk.timelineStart)
+                while beat.sample < chunkEnd {
+                    let offset = chunk.frameOffset + Int(beat.sample - chunk.timelineStart)
                     renderClick(out + cursor, count: offset - cursor)
                     cursor = offset
-                    startClick(accent: beat % Int64(plan.beatsPerBar) == 0)
-                    beat += 1
+                    startClick(accent: beat.isAccent)
+                    beat = plan.grid.nextBeat(atOrAfter: beat.sample + 1)
                 }
             }
         }
@@ -115,11 +114,6 @@ final class ClockCore: @unchecked Sendable {
     @inline(__always)
     private func countInBeatTime(_ beat: Int64, _ plan: TransportPlan) -> Int64 {
         plan.countInStart + Int64((Double(beat) * plan.samplesPerBeat).rounded())
-    }
-
-    @inline(__always)
-    private func beatTime(_ beat: Int64, _ plan: TransportPlan) -> Int64 {
-        Int64((Double(beat) * plan.samplesPerBeat).rounded())
     }
 
     private func startClick(accent: Bool) {

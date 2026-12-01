@@ -40,6 +40,7 @@ final class EngineGraph {
     private(set) var project = Project()
     private(set) var bundleURL: URL?
     private(set) var tempo: TempoMap
+    private(set) var beatGrid: BeatGrid
     /// Problems found during the last `apply` (e.g. unreadable audio files).
     private(set) var loadErrors: [EngineError] = []
     private var generation: Int64 = 0
@@ -55,6 +56,7 @@ final class EngineGraph {
         self.installsMeters = installsMeters
         format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
         tempo = TempoMap(sampleRate: sampleRate, tempoBPM: project.tempoBPM)
+        beatGrid = BeatGrid(tempo: tempo)
         transport = SnapshotBox(TransportPlan())
         clock = ClockCore(sampleRate: sampleRate, transport: transport)
         clockNode = clock.makeSourceNode(format: format)
@@ -82,8 +84,9 @@ final class EngineGraph {
     @discardableResult
     func apply(project newProject: Project, bundleURL newBundleURL: URL?) -> GraphUpdate {
         var update = GraphUpdate()
-        let newTempo = TempoMap(sampleRate: sampleRate, tempoBPM: newProject.tempoBPM, timeSignature: newProject.timeSignature)
+        let newTempo = TempoMap(project: newProject, sampleRate: sampleRate)
         update.timingChanged = newTempo != tempo
+        if update.timingChanged { beatGrid = BeatGrid(tempo: newTempo) }
         let bundleChanged = newBundleURL != bundleURL
         tempo = newTempo
         bundleURL = newBundleURL
@@ -153,9 +156,9 @@ final class EngineGraph {
 
     // MARK: - Transport
 
-    /// Samples in `bars` bars of metronome beats.
-    func countInFrames(bars: Int) -> Int64 {
-        Int64((Double(max(0, bars) * tempo.beatsPerBar) * tempo.samplesPerBeat).rounded())
+    /// Samples in `bars` bars of metronome beats (tempo and meter at `tick`).
+    func countInFrames(bars: Int, at tick: Tick = 0) -> Int64 {
+        Int64((Double(max(0, bars) * tempo.beatsPerBar(at: tick)) * tempo.samplesPerBeat(at: tick)).rounded())
     }
 
     func makePlan(isPlaying: Bool, startTick: Tick, anchor: Int64, settings: TransportSettings,
@@ -166,8 +169,8 @@ final class EngineGraph {
             startPosition: tempo.samples(at: max(0, startTick)),
             cycleEnabled: settings.isCycleEnabled,
             cycleStart: tempo.samples(at: settings.cycleStart), cycleEnd: tempo.samples(at: settings.cycleEnd),
-            isMetronomeOn: settings.isMetronomeOn,
-            samplesPerBeat: tempo.samplesPerBeat, beatsPerBar: tempo.beatsPerBar,
+            isMetronomeOn: settings.isMetronomeOn, grid: beatGrid,
+            samplesPerBeat: tempo.samplesPerBeat(at: max(0, startTick)), beatsPerBar: tempo.beatsPerBar(at: max(0, startTick)),
             countInStart: anchor - max(0, countInFrames))
     }
 
