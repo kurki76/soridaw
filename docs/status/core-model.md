@@ -1,5 +1,44 @@
 # core-model 상태
 
+## M2 (녹음·편집 기본기) — 완료
+브랜치 `zzigee/core-model` · `swift build` / `swift test` 통과 (DAWCoreTests 156개, 신규 49개). 계약 파일은 수정하지 않음.
+
+### 공개 API (모두 실행 취소 1단계, 값이 그대로면 단계 없음)
+- `ProjectStore+Recording.swift`
+  - `setTrackInput(id: UUID, _ input: TrackInput)` — 오디오 트랙만, 음수 채널 → 0. 액션 "Track Input"
+  - `setInputMonitoring(id: UUID, _ isOn: Bool)` — 오디오 트랙만. "Monitor Input" / "Stop Monitoring Input"
+  - `setCountIn(bars: Int)` — 0...`ProjectStore.maxCountInBars`(4)로 클램프. "Count-In"
+  - `setRegionFades(id: UUID, fadeIn: Double, fadeOut: Double)` — 오디오 리전만. 음수·NaN·무한대 → 0,
+    합이 리전 길이(초)를 넘으면 비율대로 축소. "Region Fades"
+- `ProjectStore+Markers.swift`
+  - `addMarker(name: String, at: Tick) -> UUID` (@discardableResult; 빈 이름 → "Marker N", 위치 클램프)
+  - `renameMarker(id:to:)`(빈 이름 무시), `moveMarker(id:to:)`, `removeMarker(id:)`
+  - `nextMarker(after: Tick) -> Marker?`, `previousMarker(before: Tick) -> Marker?` (엄격한 비교, 틱 순서·같은 틱은 삽입 순서)
+  - `sortedMarkers: [Marker]`, `marker(id:) -> Marker?`
+- `ProjectStore+Clipboard.swift`
+  - `struct RegionClipboard { items: [Item]; isEmpty; length }`, `Item { region (start는 가장 앞 리전 기준), trackKind, laneOffset }`
+  - `copyRegions(ids: Set<UUID>) -> RegionClipboard` — 프로젝트 변경 없음
+  - `cutRegions(ids: Set<UUID>) -> RegionClipboard` (@discardableResult) — 복사 + 삭제가 한 단계("Cut Region(s)")
+  - `pasteRegions(_:toTrack: UUID, at: Tick) -> [UUID]` (@discardableResult) — 새 리전·노트 id, 상대 위치 보존,
+    붙여 넣은 리전이 겹침에서 이기고 선택이 됨. 한 트랙에서 복사한 것은 모두 대상 트랙으로,
+    여러 트랙에서 복사한 것은 트랙 간격(lane)을 유지해 대상 트랙 아래로. 레인이 없거나 종류가 다르면 건너뜀.
+- 페이드 보존: 자르기 → 왼쪽 fadeIn / 오른쪽 fadeOut 유지(각 조각 길이로 클램프). `resizeRegion`·`mutateRegion`
+  공통: 왼쪽 가장자리만 움직이면 fadeIn을, 오른쪽만 움직이면 fadeOut을 먼저 줄이고, 둘 다면 비율 축소.
+  (arrange-ui의 왼쪽 트림 `mutateRegion` 경로에도 그대로 적용됨.) MIDI 리전의 페이드는 항상 0.
+- `save(to:)`: `file`이 `/`로 시작하는 오디오 리전의 파일을 번들 `audio/`로 복사하고 파일 이름으로 바꾼다
+  (같은 경로는 1회만 복사, 같은 이름·같은 내용이면 재사용, 다르면 `Take 2.wav` 식). 이미 대상 `audio/` 안이면 복사 없이
+  이름만 바꿈. 원본은 지우지 않음. 바꾸기는 undo 기록에 남지 않음(기존 이름 변경과 동일).
+- 테스트: v1 문서를 열어 그대로 저장하면 v2 키(`markers`, `countInBars`, `fadeIn/OutSeconds`, `input`, `isInputMonitored`)가 기록되지 않음.
+
+### M2 알려진 문제
+- 겹침 정리(다른 리전에 덮여 잘린 경우)는 자르기와 같은 규칙: 잘린 가장자리의 페이드는 사라진다.
+- 템포를 바꾸면 리전 길이(초)가 바뀌지만 페이드는 다시 클램프하지 않는다(다음 편집 때 클램프). 엔진은 합이 길이를 넘으면 잘라 써야 한다.
+- 절대 경로 파일이 없거나 폴더면 경로를 그대로 두고 `missingAudioFiles`에 절대 경로로 보고한다.
+- 저장으로 바뀐 절대 경로는 undo 스냅샷에서는 옛 경로를 가리킨다(원본 파일이 남아 있으면 재생에는 문제 없음).
+- 시스템 대지(NSPasteboard) 연동은 하지 않았다(UI가 `RegionClipboard` 값을 보관).
+
+## M1
+
 브랜치: `zzigee/core-model` · `swift build` / `swift test` 통과 (DAWCoreTests 103개)
 DAWCore 라인 커버리지 98.8%, 리전 커버리지 96.4% (신규 파일 라인 94–100%, `swift test --enable-code-coverage`)
 
