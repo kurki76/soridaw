@@ -78,3 +78,28 @@ struct DockOpenRequestTests {
         #expect(DockView.regionID(fromOpenRequest: noID, for: store) == nil)
     }
 }
+
+@Suite("Distortion parameters")
+struct DistortionSpecTests {
+    private func spec(_ key: String) throws -> EffectParameterSpec {
+        try #require(EffectParameterSpec.specs(for: .distortion).first { $0.key == key })
+    }
+
+    @Test("rows match the ARCHITECTURE.md table in display order")
+    func table() throws {
+        #expect(EffectParameterSpec.specs(for: .distortion).map(\.key) == ["drive", "tone", "mix", "output"])
+        let drive = try spec("drive"), tone = try spec("tone"), mix = try spec("mix"), output = try spec("output")
+        #expect(drive.range == 0...40 && drive.curve == .linear && drive.defaultValue == 0.3)
+        #expect(tone.range == 1000...12000 && tone.curve == .logarithmic && tone.defaultValue == 0.5)
+        #expect(mix.range == 0...1 && mix.curve == .linear && mix.defaultValue == 1)
+        #expect(output.range == -24...6 && output.curve == .linear && output.defaultValue == 0.8)
+    }
+
+    @Test("defaults read as expected units")
+    func readouts() throws {
+        #expect(try spec("drive").format(normalized: 0.3) == "+12.0 dB")
+        #expect(try spec("output").format(normalized: 0.8) == "0.0 dB")
+        #expect(try spec("mix").format(normalized: 1) == "100%")
+        #expect(try spec("tone").format(normalized: 0).hasSuffix("kHz"))
+    }
+}
