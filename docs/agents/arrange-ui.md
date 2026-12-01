@@ -19,3 +19,17 @@
 7. Canvas 기반으로 긴 프로젝트(트랙 64개, 리전 2,000개)에서도 스크롤이 매끄럽게.
 8. `#Preview`는 `SilentEngine`과 예제 프로젝트로.
 끝나면 `docs/status/arrange-ui.md` 작성.
+
+## M2 (녹음·편집 기본기) — `docs/ROADMAP.md`, 계약 v2는 `docs/ARCHITECTURE.md`
+시작 전: 리드가 이력을 다시 써서 커밋 해시가 바뀌었다. 자기 브랜치를 `main`으로 맞춘 뒤 시작한다.
+`docs/requests/lead-integration-followups.md`의 arrange-ui 항목을 먼저 처리한다.
+1. 실제 파형: `engine.waveformPeaks(file:)`를 비동기로 받아 캐시하고 리전 안에 그린다(받기 전에는 지금의 자리표시).
+2. 오디오 드래그 앤 드롭: Finder에서 레인으로 파일을 끌어 놓으면 놓은 트랙·위치(스냅)에 `importAudio`.
+   길이는 `engine.audioFileDuration(at:)`. 오디오 트랙이 아닌 곳이면 새 오디오 트랙을 만든다.
+3. 잘라내기/복사/붙여넣기/복제(⌘X/⌘C/⌘V/⌘D): core-model 클립보드 API. 붙여넣기 = 선택 트랙의 재생헤드 위치.
+4. 페이드: 오디오 리전 위쪽 양 모서리 핸들 드래그 → `setRegionFades`. 페이드 곡선을 리전 위에 그린다.
+5. 마커: 눈금자 아래 마커 줄. 재생헤드에 추가(메뉴·단축키), 더블클릭 이름 변경, 드래그 이동, 삭제, 이전/다음 마커로 이동.
+6. 트랜스포트 바: 카운트인 메뉴(끔/1/2마디), `isCountingIn` 동안 위치 표시에 카운트인 상태 표시.
+   입력 장치 선택 팝오버(`engine.inputDevices`, `selectInputDevice`).
+7. 트랙 헤더: 오디오 트랙에 입력 모니터링 토글(`setInputMonitoring`). 녹음 대기 중이면 미터가 입력 레벨을 보여 준다.
+8. 테스트(`Tests/DAWUITests/Arrange*`): 드롭 위치 계산, 붙여넣기 위치, 페이드 핸들 드래그 → 값, 마커 이동.

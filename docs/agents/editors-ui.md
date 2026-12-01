@@ -16,3 +16,14 @@
 4. 도크용 `public struct DockView: View`: `피아노롤` / `믹서` 탭. arrange-ui의 RootView 슬롯에 주입될 뷰.
 5. `#Preview`는 `SilentEngine`과 예제 프로젝트로. 모든 컨트롤에 accessibilityLabel.
 끝나면 `docs/status/editors-ui.md` 작성.
+
+## M2 (녹음·편집 기본기) — `docs/ROADMAP.md`, 계약 v2는 `docs/ARCHITECTURE.md`
+시작 전: 리드가 이력을 다시 써서 커밋 해시가 바뀌었다. 자기 브랜치를 `main`으로 맞춘 뒤 시작한다.
+`docs/requests/lead-integration-followups.md`의 editors-ui 항목을 먼저 처리한다(특히 Theme 토큰 교체와 라이트 모드).
+1. 디스토션: 리드가 `EffectParameters.swift`에 표 값으로 넣은 행과 이름·아이콘을 검토하고 다듬는다.
+2. 인스펙터 — 오디오 트랙: 입력 채널(장치 채널 수 기준 목록, `engine.inputDevices`), 모노/스테레오, 입력 모니터링.
+   → `InspectorView`에 엔진이 필요해지면 `init(store:engine:)`을 추가하고 리드에게 알린다(앱 연결 변경).
+3. 인스펙터 — 오디오 리전: 페이드 인/아웃(ms) 숫자 입력 → `setRegionFades`.
+4. 믹서: 녹음 대기 중인 오디오 트랙의 스트립에 입력 표시(모니터링 켜짐/꺼짐 상태), 미터는 엔진 값 그대로.
+5. 피아노롤: MIDI 키보드로 연주하면 엔진이 소리를 내므로 별도 작업 없음. 건반 클릭 미리듣기와 겹치지 않는지만 확인.
+6. 테스트(`Tests/DAWUITests/Editors*`): 페이드 ms ↔ 초 변환·클램프, 입력 채널 목록 생성.

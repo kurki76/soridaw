@@ -26,7 +26,7 @@
 - 모든 편집은 `UndoManager`에 등록. `onChange: ((Project) -> Void)?`로 엔진에 전달.
 - `save(to:)`, `static open(_:)`, `importAudio(from:toTrack:at:)`
 
-## 이펙트 파라미터 (0...1 정규화) — 계약 v1.1
+## 이펙트 파라미터 (0...1 정규화) — 계약 v2
 저장 값은 항상 0...1. 아래 표가 화면 표시(editors-ui `EffectParameterSpec`)와 엔진 적용(audio-engine `EffectMapping`)의
 공통 기준이다. 표를 바꾸면 두 곳을 함께 고친다. 로그 곡선은 `value = lo * (hi/lo)^n`.
 
@@ -44,10 +44,34 @@
 | delay | `mix` | % | 0 → 100 | 선형 | 0.3 |
 | reverb | `size` | % | 0 → 100 | 선형 | 0.5 |
 | reverb | `mix` | % | 0 → 100 | 선형 | 0.3 |
+| distortion | `drive` | dB (입력 이득) | 0 → 40 | 선형 | 0.3 |
+| distortion | `tone` | Hz (출력 로우패스) | 1000 → 12000 | 로그 | 0.5 |
+| distortion | `mix` | % | 0 → 100 | 선형 | 1 |
+| distortion | `output` | dB | -24 → +6 | 선형 | 0.8 (0 dB) |
 
 - 키가 없는 슬롯은 기본값으로 해석한다. 믹서가 새로 만드는 슬롯은 모든 키를 기본값으로 채운다.
 - `ratio`: Apple 다이내믹스 프로세서에는 비율 파라미터가 없으므로 엔진은 head room으로 근사한다(표시 값은 목표 비율).
 - `reverb.size`: 엔진은 팩토리 프리셋 6단계로 양자화한다.
+
+## 계약 v2 추가분 (M2)
+모델(`Models.swift`) — 모두 JSON에서 생략 가능, 생략 시 기본값. `formatVersion`은 1 유지(필드 추가만).
+| 위치 | 필드 | JSON 키 | 기본 | 의미 |
+|---|---|---|---|---|
+| `Track` | `input: TrackInput` | `input` | 채널 0, 모노 | 오디오 트랙이 녹음할 입력 채널(0부터). 스테레오면 `firstChannel`, `+1` |
+| `Track` | `isInputMonitored` | `isInputMonitored` | false | 녹음 대기 중일 때 입력을 트랙 스트립(이펙트 포함)으로 들려줌 |
+| `Region` | `fadeInSeconds`/`fadeOutSeconds` | 같은 이름 | 0 | 오디오 리전 선형 페이드. 합은 리전 길이(초) 이하로 클램프(core-model) |
+| `Project` | `markers: [Marker]` | `markers` | [] | 이름 있는 위치 |
+| `Project` | `countInBars` | `countInBars` | 0 | 녹음 전 카운트인 마디 수(0...4) |
+| `EffectKind` | `.distortion` | `"distortion"` | — | 위 이펙트 표 |
+
+엔진(`EngineContract.swift`):
+- `TransportState.isCountingIn` — 카운트인 중 true, `position`은 녹음 시작 위치에 머문다.
+- `inputDevices`, `selectedInputDeviceID`, `selectInputDevice(id:)` — nil이면 시스템 기본 입력을 따른다.
+- `waveformPeaks(file:) async -> WaveformPeaks?` — `RegionContent.audio(file:)`과 같은 경로 규칙, 엔진이 캐시.
+- `audioFileDuration(at:)` — 드래그 앤 드롭 가져오기에서 DAWCore가 못 읽는 형식(m4a, mp3 등)의 길이.
+- `meter(for: trackID)` — 녹음 대기 중인 오디오 트랙은 입력 레벨을 보여 준다(동작 규칙, 시그니처 변화 없음).
+- `EngineError.inputDeviceUnavailable(String)`.
+- 프로토콜 확장의 임시 기본 구현은 audio-engine이 `LiveAudioEngine`에 구현하면 리드가 지운다.
 
 ## 앱 연결 (`Sources/SoriDAW/`)
 - `SoriDAWApp`이 `LiveAudioEngine` 1개와 `ProjectStore`를 만들고 `RootView(dock: DockView, inspector: InspectorView)`에 주입한다.
@@ -56,6 +80,8 @@
 - ⌘O로 연 스토어도 `SoriCommands(onOpen:)`에서 같은 방식으로 연결한 뒤 교체한다.
 - 리전 더블클릭: arrange가 `.soriOpenPianoRoll`(userInfo `regionID`)을 보내면 앱의 `PianoRollBridge`가
   `DockView.openPianoRoll`(object `UUID`)로 다시 보낸다. 두 쪽이 한 이름으로 합쳐지면 브리지를 지운다.
+- MIDI 키보드: `MIDIInput`이 모든 CoreMIDI 소스를 연결하고 노트를 대상 트랙에 보낸다.
+  대상 = 선택된 악기 트랙 → 녹음 대기인 첫 악기 트랙 → 첫 악기 트랙. 녹음은 엔진의 `noteOn/noteOff` 기록 경로를 그대로 쓴다.
 - 앱 번들·권한은 `docs/APP_PACKAGING.md`.
 
 ## 테스트 타깃
@@ -63,6 +89,8 @@
 |---|---|
 | `DAWCoreTests` | core-model |
 | `DAWAudioTests` | audio-engine |
+| `SoriDAWTests` | 리드 |
+| `DAWCoreTests/ContractV2Tests.swift` | 리드 (계약 호환성) |
 | `DAWUITests` | `ArrangeLogicTests`·`InteractionTests` → arrange-ui, `EditorsLogicTests` → editors-ui (새 파일은 접두어로 구분) |
 
 ## 통합 순서

@@ -10,3 +10,10 @@
   (`LiveAudioEngine` + `ProjectStore` → `RootView`, 메뉴 명령, 마이크 권한 안내, Info.plist/entitlements 문서화).
 - GitHub Actions(macos-14, `swift build`, `swift test`) 추가, LICENSE(MIT) 추가.
 - `docs/requests/`의 계약 변경 요청 처리.
+
+## M2 (리드)
+- [x] 계약 v2(Models, EngineContract)와 컴파일 유지용 임시 구현(`TODO(M2, …)` 표시), `ContractV2Tests`.
+- [x] MIDI 키보드 입력(`Sources/SoriDAW/MIDIInput.swift`), `SoriDAWTests`.
+- [x] `docs/ROADMAP.md`(기능 격차·마일스톤), 워크스페이스별 M2 지시서.
+- [ ] 각 브랜치 병합 → `EngineContract.swift` 임시 기본 구현 삭제 → ROADMAP 완료 기준 시나리오를 실제로 수행.
+- [ ] `InspectorView(store:engine:)`가 생기면 앱 연결 갱신.
