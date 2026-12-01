@@ -28,6 +28,7 @@ struct ChannelStripView: View {
 
             PanControl(pan: track.pan, label: "\(track.name) 팬", edit: liveEdit("Pan") { $0.pan = $1 })
             StripToggles(track: track) { name, change in update(name, change) }
+            StripInputRow(track: track) { InputEditing.toggleMonitoring(store, trackID: track.id) }
 
             HStack(alignment: .bottom, spacing: 4) {
                 FaderView(gain: track.volume, label: "\(track.name) 볼륨",
