@@ -9,7 +9,7 @@
   `EngineWiring`(workingBundleURL로 엔진 로드), `PianoRollBridge`(더블클릭 알림 변환), `AppDelegate`(`swift run` 시 전면 앱),
   `HelpCommands`(마이크 권한 설정 열기).
 - 이펙트 단위표를 ARCHITECTURE.md 계약 v1.1로 확정(editors-ui 제안 채택). 앱 연결·테스트 타깃 소유 문서화.
-- `docs/APP_PACKAGING.md`(Info.plist, entitlements, 수동 번들). GitHub Actions(macos-14, Xcode 16.2), MIT LICENSE.
+- `docs/APP_PACKAGING.md`(Info.plist, entitlements, 수동 번들). GitHub Actions(macos-15, 기본 Xcode; macos-14 러너는 지원 종료), MIT LICENSE.
 - 후속 요청: `docs/requests/lead-integration-followups.md`.
 
 ## 검증
@@ -21,5 +21,5 @@
 - 도크·인스펙터가 다크 고정이라 라이트 모드 어레인지와 섞여 보임(editors-ui 후속).
 - 첫 엔진 로드가 `bundleURL`(저장 전 nil)로 이뤄져, 편집 전에 녹음하면 임시 폴더 절대 경로로 남을 수 있음(arrange-ui 후속).
   실제로는 트랙 R 버튼(편집)이 먼저 일어나므로 재현 가능성은 낮음.
-- CI는 로컬(Swift 6.4)보다 낮은 Xcode 16.2(Swift 6.0)를 쓴다. push 전이라 CI 결과 미확인.
+- CI 러너의 Swift 버전이 로컬(6.4)보다 낮을 수 있다.
 - 원격 저장소·push 없음.
