@@ -1,0 +1,208 @@
+import DAWCore
+import SwiftUI
+
+/// Properties of the current selection: track, synth patch, effect parameters, region.
+public struct InspectorView: View {
+    let store: ProjectStore
+
+    public init(store: ProjectStore) {
+        self.store = store
+    }
+
+    /// Selected regions that still exist, in timeline order.
+    private var selectedRegions: [(trackID: UUID, region: Region)] {
+        store.selection.regionIDs.compactMap { store.region(id: $0) }.sorted { $0.region.start < $1.region.start }
+    }
+
+    /// The selected track, or the track of the first selected region.
+    private var track: Track? {
+        if let id = store.selection.trackID, let t = store.track(id: id) { return t }
+        return selectedRegions.first.flatMap { store.track(id: $0.trackID) }
+    }
+
+    /// Selected regions on the shown track, so track and region sections never disagree.
+    private func regions(on track: Track) -> [(trackID: UUID, region: Region)] {
+        selectedRegions.filter { $0.trackID == track.id }
+    }
+
+    public var body: some View {
+        Group {
+            if let track {
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        trackSection(track)
+                        regionSection(regions(on: track))
+                        if let patch = track.synth { synthSection(track, patch: patch) }
+                        effectsSection(track)
+                    }
+                }
+            } else {
+                EditorPlaceholder(symbol: "sidebar.right", message: "트랙이나 리전을 선택하세요")
+            }
+        }
+        .frame(minWidth: 220)
+        .background(EditorStyle.panel)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("인스펙터")
+    }
+
+    // MARK: Track
+
+    private func trackSection(_ track: Track) -> some View {
+        InspectorSection(title: "트랙") {
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(EditorStyle.trackColor(track.colorIndex))
+                    .frame(width: 4, height: 16)
+                    .accessibilityHidden(true)
+                Text(track.kind == .instrument ? "악기 트랙" : "오디오 트랙")
+                    .font(EditorStyle.captionFont)
+                    .foregroundStyle(EditorStyle.secondaryText)
+            }
+            CommitTextField(label: "이름", value: track.name) { text in
+                let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return false }
+                store.updateTrack(id: track.id, actionName: "Rename Track") { $0.name = name }
+                return true
+            }
+            .id(track.id) // a half-typed name must never be committed to another track
+        }
+    }
+
+    // MARK: Region
+
+    @ViewBuilder
+    private func regionSection(_ regions: [(trackID: UUID, region: Region)]) -> some View {
+        if regions.count == 1, let selected = regions.first {
+            regionEditor(selected.region, trackID: selected.trackID)
+                .id(selected.region.id) // half-typed fields never commit to another region
+        } else if regions.count > 1 {
+            InspectorSection(title: "리전") {
+                Text("리전 \(regions.count)개 선택됨")
+                    .font(EditorStyle.smallFont)
+                    .foregroundStyle(EditorStyle.secondaryText)
+            }
+        }
+    }
+
+    private func regionEditor(_ region: Region, trackID: UUID) -> some View {
+        let signature = store.project.timeSignature
+        return InspectorSection(title: "리전") {
+            CommitTextField(label: "이름", value: region.name) { text in
+                let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return false }
+                store.mutateRegion(id: region.id, actionName: "Rename Region") { $0.name = name }
+                return true
+            }
+            CommitTextField(label: "시작",
+                            value: BarBeatTick(position: region.start, signature: signature).positionString) { text in
+                guard let start = BarBeatTick.parsePosition(text, signature: signature) else { return false }
+                store.moveRegion(id: region.id, toTrack: trackID, start: start)
+                return true
+            }
+            CommitTextField(label: "길이",
+                            value: BarBeatTick.durationString(region.length, signature: signature)) { text in
+                guard let length = BarBeatTick.parseDuration(text, signature: signature) else { return false }
+                store.resizeRegion(id: region.id, start: region.start, length: length)
+                return true
+            }
+            Text(regionTimeSummary(region))
+                .font(EditorStyle.numberFont)
+                .foregroundStyle(EditorStyle.secondaryText)
+            Text("마디.박.틱 형식 (길이는 마디.박.틱 수)")
+                .font(EditorStyle.captionFont)
+                .foregroundStyle(EditorStyle.secondaryText.opacity(0.8))
+        }
+    }
+
+    private func regionTimeSummary(_ region: Region) -> String {
+        let start = store.project.seconds(at: region.start)
+        let length = store.project.seconds(at: region.length)
+        var kind = ""
+        if case let .midi(notes) = region.content { kind = " · 노트 \(notes.count)개" }
+        return String(format: "시작 %.2f s · 길이 %.2f s", start, length) + kind
+    }
+
+    // MARK: Synth
+
+    private func synthSection(_ track: Track, patch: SynthPatch) -> some View {
+        InspectorSection(title: "신스") {
+            Picker("파형", selection: Binding(get: { patch.waveform }, set: { waveform in
+                store.updateTrack(id: track.id, actionName: "Change Waveform") { $0.synth?.waveform = waveform }
+            })) {
+                ForEach(SynthPatch.Waveform.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .accessibilityLabel("파형")
+
+            ForEach(SynthParameter.allCases, id: \.self) { parameter in
+                let spec = parameter.spec
+                ParameterSlider(label: spec.label,
+                                normalized: spec.normalized(forValue: parameter.unitValue(in: patch)),
+                                format: spec.format(normalized:)) { n in
+                    store.updateTrack(id: track.id, actionName: "Edit Synth") { t in
+                        guard let current = t.synth else { return }
+                        t.synth = parameter.applying(unitValue: spec.value(forNormalized: n), to: current)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Effects
+
+    private func effectsSection(_ track: Track) -> some View {
+        let focus = EditorFocus.shared
+        let focused = focus.focusedSlot(in: track)
+        return InspectorSection(title: "이펙트") {
+            if track.effects.isEmpty {
+                Text("믹서에서 이펙트를 추가하세요")
+                    .font(EditorStyle.smallFont)
+                    .foregroundStyle(EditorStyle.secondaryText)
+            } else {
+                Picker("편집할 이펙트", selection: Binding(get: { focused?.id }, set: { focus.effectSlotID = $0 })) {
+                    Text("선택 안 함").tag(UUID?.none)
+                    ForEach(Array(track.effects.enumerated()), id: \.element.id) { index, slot in
+                        Text("\(index + 1). \(slot.kind.displayName)").tag(UUID?.some(slot.id))
+                    }
+                }
+                .controlSize(.small)
+                .accessibilityLabel("편집할 이펙트")
+            }
+            if let slot = focused { effectEditor(slot, track: track) }
+        }
+    }
+
+    private func effectEditor(_ slot: EffectSlot, track: Track) -> some View {
+        VStack(alignment: .leading, spacing: EditorStyle.spacing) {
+            Toggle("우회", isOn: Binding(get: { slot.isBypassed }, set: { _ in
+                store.updateTrack(id: track.id, actionName: "Bypass Effect") {
+                    $0.effects = EffectChainEditing.togglingBypass(slot.id, in: $0.effects)
+                }
+            }))
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .font(EditorStyle.smallFont)
+            .accessibilityLabel("\(slot.kind.displayName) 우회")
+
+            ForEach(EffectParameterSpec.specs(for: slot.kind)) { spec in
+                ParameterSlider(label: spec.label,
+                                normalized: EffectParameterSpec.normalized(slot, key: spec.key),
+                                format: spec.format(normalized:)) { n in
+                    store.updateTrack(id: track.id, actionName: "Edit Effect") {
+                        $0.effects = EffectChainEditing.setting(spec.key, to: n, slot: slot.id, in: $0.effects)
+                    }
+                }
+            }
+        }
+        .opacity(slot.isBypassed ? 0.6 : 1)
+    }
+}
+
+#Preview("인스펙터") {
+    let store = EditorPreviewData.store()
+    EditorFocus.shared.effectSlotID = store.project.tracks.first?.effects.first?.id
+    return InspectorView(store: store)
+        .frame(width: 260, height: 760)
+}
