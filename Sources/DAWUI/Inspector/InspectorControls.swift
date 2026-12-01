@@ -72,8 +72,12 @@ struct ParameterSlider: View {
 struct CommitTextField: View {
     let label: String
     let value: String
-    /// Returns false to reject the text (the field reverts to `value`).
-    let onCommit: (String) -> Bool
+    var labelWidth: CGFloat = 44
+    /// Unit shown after the field ("ms").
+    var unit: String?
+    /// Returns the text to show after the commit (the value the store ended up with, which may be
+    /// clamped), or nil to reject the text (the field reverts to `value`).
+    let onCommit: (String) -> String?
 
     @State private var text = ""
     @FocusState private var isFocused: Bool
@@ -83,7 +87,7 @@ struct CommitTextField: View {
             Text(label)
                 .font(SoriFont.body)
                 .foregroundStyle(SoriColor.secondaryText)
-                .frame(width: 44, alignment: .leading)
+                .frame(width: labelWidth, alignment: .leading)
             TextField(label, text: $text)
                 .textFieldStyle(.roundedBorder)
                 .font(SoriFont.body.monospacedDigit())
@@ -92,6 +96,13 @@ struct CommitTextField: View {
                 .onSubmit(commit)
                 .onChange(of: isFocused) { _, focused in if !focused { commit() } }
                 .accessibilityLabel(label)
+                .accessibilityValue(unit.map { "\(text) \($0)" } ?? text)
+            if let unit {
+                Text(unit)
+                    .font(SoriFont.caption)
+                    .foregroundStyle(SoriColor.secondaryText)
+                    .accessibilityHidden(true)
+            }
         }
         .onAppear { text = value }
         .onChange(of: value) { _, newValue in if !isFocused { text = newValue } }
@@ -99,7 +110,7 @@ struct CommitTextField: View {
 
     private func commit() {
         guard text != value else { return }
-        if !onCommit(text) { text = value }
+        text = onCommit(text) ?? value
     }
 }
 

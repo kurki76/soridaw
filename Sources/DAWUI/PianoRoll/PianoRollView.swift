@@ -16,10 +16,14 @@ public struct PianoRollView: View {
     @State private var viewport: CGSize = .zero
     @State private var pinchBase: PianoRollLayout?
     @State private var auditions: [UInt8: Task<Void, Never>] = [:]
+    /// Notes sounding from note clicks (short previews) and from the keyboard, each with its track.
+    @State private var auditionNotes = HeldNotes()
+    @State private var keyboardNotes = HeldNotes()
     @FocusState private var isFocused: Bool
     @Environment(\.colorScheme) private var scheme
 
     private static let auditionDuration: Duration = .milliseconds(180)
+    private static let keyboardVelocity: UInt8 = 100
 
     public init(store: ProjectStore, engine: any AudioEngineControlling, regionID: UUID) {
         self.store = store
@@ -68,8 +72,8 @@ public struct PianoRollView: View {
             HStack(spacing: 0) {
                 PianoKeyboardView(layout: layout, originY: scrollOrigin.y,
                                   highlighted: Set(c.notes.filter { liveSelection.contains($0.id) }.map { Int($0.pitch) }),
-                                  onNoteOn: { engine.noteOn(trackID: c.track.id, pitch: UInt8($0), velocity: 100) },
-                                  onNoteOff: { engine.noteOff(trackID: c.track.id, pitch: UInt8($0)) })
+                                  onNoteOn: { keyDown(UInt8($0), trackID: c.track.id) },
+                                  onNoteOff: { keyUp(UInt8($0)) })
                 gridViewport(c, color: color)
             }
             HStack(spacing: 0) {
@@ -100,7 +104,7 @@ public struct PianoRollView: View {
         .focusEffectDisabled()
         .focused($isFocused)
         .onKeyPress(phases: .down) { handleKey($0, c) }
-        .onDisappear { stopAuditions(trackID: c.track.id) }
+        .onDisappear(perform: stopAuditions)
         .onDeleteCommand { actions(c).delete() }
         .onCopyCommand { actions(c).copy(); return [] }
         .onCutCommand { actions(c).cut(); return [] }
@@ -208,29 +212,48 @@ public struct PianoRollView: View {
     }
 
     /// Plays a short preview. A re-audition of the same pitch ends the previous one first,
-    /// so a pending noteOff never cuts the new note short.
+    /// so a pending noteOff never cuts the new note short. Skipped while recording, where the
+    /// engine would record the preview into the take. Note-offs go to the track the note started
+    /// on, and our own on/off calls stay paired, so a MIDI keyboard playing the same pitch on the
+    /// same track never ends up with a stuck voice.
     private func audition(_ note: MIDINote, trackID: UUID) {
+        guard !engine.transport.isRecording else { return }
         let engine = engine
         let pitch = note.pitch
-        if let pending = auditions.removeValue(forKey: pitch) {
-            pending.cancel()
-            engine.noteOff(trackID: trackID, pitch: pitch)
+        auditions.removeValue(forKey: pitch)?.cancel()
+        if let previous = auditionNotes.press(pitch: pitch, trackID: trackID) {
+            engine.noteOff(trackID: previous.trackID, pitch: previous.pitch)
         }
         engine.noteOn(trackID: trackID, pitch: pitch, velocity: note.velocity)
         auditions[pitch] = Task { @MainActor in
             try? await Task.sleep(for: Self.auditionDuration)
             guard !Task.isCancelled else { return }
-            engine.noteOff(trackID: trackID, pitch: pitch)
             auditions[pitch] = nil
+            if let held = auditionNotes.release(pitch: pitch) {
+                engine.noteOff(trackID: held.trackID, pitch: held.pitch)
+            }
         }
     }
 
-    private func stopAuditions(trackID: UUID) {
-        for (pitch, task) in auditions {
-            task.cancel()
-            engine.noteOff(trackID: trackID, pitch: pitch)
-        }
+    private func stopAuditions() {
+        auditions.values.forEach { $0.cancel() }
         auditions = [:]
+        for note in auditionNotes.releaseAll() + keyboardNotes.releaseAll() {
+            engine.noteOff(trackID: note.trackID, pitch: note.pitch)
+        }
+    }
+
+    /// Keyboard key pressed (live input: recorded like a MIDI keyboard while recording).
+    private func keyDown(_ pitch: UInt8, trackID: UUID) {
+        if let previous = keyboardNotes.press(pitch: pitch, trackID: trackID) {
+            engine.noteOff(trackID: previous.trackID, pitch: previous.pitch)
+        }
+        engine.noteOn(trackID: trackID, pitch: pitch, velocity: Self.keyboardVelocity)
+    }
+
+    private func keyUp(_ pitch: UInt8) {
+        guard let held = keyboardNotes.release(pitch: pitch) else { return }
+        engine.noteOff(trackID: held.trackID, pitch: held.pitch)
     }
 
     private func actions(_ c: Context) -> PianoRollActions {
