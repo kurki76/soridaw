@@ -51,6 +51,8 @@ extension ProjectStore {
             let found = try copyAudioFolder(from: source.appendingPathComponent(Self.audioFolderName), to: audioDir)
             renames.merge(found) { first, _ in first }
         }
+        // Absolute paths (e.g. recordings made before the bundle existed) are pulled into `audio/`.
+        renames.merge(try copyAbsoluteAudio(in: project, to: audioDir)) { first, _ in first }
         let saved = renames.isEmpty ? project : Self.renamingAudioFiles(in: project, renames)
 
         var toWrite = saved
@@ -94,6 +96,39 @@ extension ProjectStore {
             } catch {
                 throw ProjectStoreError.fileOperationFailed("could not copy \(name): \(error.localizedDescription)")
             }
+        }
+        return renames
+    }
+
+    /// Copies every regular file referenced by an absolute audio path into `destination` and
+    /// returns absolute path → stored name. A file already inside `destination` is not copied; an
+    /// identical file with the same name is reused; a clash gets a unique name. Missing files
+    /// keep their absolute path (reported by `missingAudioFiles`).
+    private func copyAbsoluteAudio(in project: Project, to destination: URL) throws -> [String: String] {
+        let fm = FileManager.default
+        var renames: [String: String] = [:]
+        for path in Self.referencedAudioFiles(in: project) where path.hasPrefix("/") {
+            let src = URL(fileURLWithPath: path)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: src.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+            let name = src.lastPathComponent
+            guard Self.isSafeAudioFileName(name) else { continue }
+            if src.deletingLastPathComponent().standardizedFileURL.path == destination.standardizedFileURL.path {
+                renames[path] = name
+                continue
+            }
+            let existing = destination.appendingPathComponent(name)
+            if fm.fileExists(atPath: existing.path), fm.contentsEqual(atPath: src.path, andPath: existing.path) {
+                renames[path] = name
+                continue
+            }
+            let target = Self.uniqueFileName(name) { fm.fileExists(atPath: destination.appendingPathComponent($0).path) }
+            do {
+                try fm.copyItem(at: src, to: destination.appendingPathComponent(target))
+            } catch {
+                throw ProjectStoreError.fileOperationFailed("could not copy \(path): \(error.localizedDescription)")
+            }
+            renames[path] = target
         }
         return renames
     }
