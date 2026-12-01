@@ -56,20 +56,16 @@ final class ArrangeExportTests: XCTestCase {
         XCTAssertNotNil(ExportSettings().problem(project: Project(), transport: TransportState(), punch: PunchRange()), "empty song")
     }
 
-    func testRenderUsesEngineAndSurfacesUnsupportedFormats() async throws {
+    /// Lead: rewritten after the temporary v3 engine defaults were removed (SilentEngine now
+    /// accepts every format). Errors still surface through the alert message.
+    func testRenderUsesEngineAndSurfacesEngineErrors() async throws {
         let engine = SilentEngine()
         let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("x.wav")
         try await SoriSession.render(engine: engine, to: url, range: (0, 960), format: .wav(bitDepth: 24), normalize: false, stems: nil)
-        do {
-            try await SoriSession.render(engine: engine, to: url, range: (0, 960), format: .m4a(kilobitsPerSecond: 256), normalize: false, stems: nil)
-            XCTFail("default engine does not encode m4a yet")
-        } catch let EngineError.renderFailed(reason) {
-            XCTAssertTrue(ArrangeViewState.message(for: EngineError.renderFailed(reason)).contains(reason))
-        }
-        do {
-            try await SoriSession.render(engine: engine, to: url, range: (0, 960), format: .caf, normalize: false, stems: [UUID()])
-            XCTFail("default engine throws for stems")
-        } catch {}
+        try await SoriSession.render(engine: engine, to: url, range: (0, 960), format: .m4a(kilobitsPerSecond: 256), normalize: true, stems: nil)
+        try await SoriSession.render(engine: engine, to: url, range: (0, 960), format: .caf, normalize: false, stems: [UUID()])
+        let reason = "disk full"
+        XCTAssertTrue(ArrangeViewState.message(for: EngineError.renderFailed(reason)).contains(reason))
     }
 
     func testBounceOpensTheExportDialog() {

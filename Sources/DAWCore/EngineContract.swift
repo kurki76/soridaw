@@ -141,23 +141,6 @@ public protocol AudioEngineControlling: AnyObject {
                      format: ExportFormat) async throws -> [UUID: URL]
 }
 
-/// Temporary v3 defaults so every conformer still compiles while audio-engine implements them.
-/// TODO(M3, audio-engine): implement in `LiveAudioEngine`; lead deletes this extension afterwards.
-public extension AudioEngineControlling {
-    func setPunch(enabled: Bool, start: Tick, end: Tick) {}
-    func controlChange(trackID: UUID, kind: MIDIControlEvent.Kind, value: Double) {}
-    func bounce(to url: URL, from start: Tick, to end: Tick, format: ExportFormat, normalize: Bool) async throws {
-        guard case .wav(24) = format, !normalize else {
-            throw EngineError.renderFailed("Export format not implemented yet")
-        }
-        try await bounce(to: url, from: start, to: end)
-    }
-    func bounceStems(to folder: URL, trackIDs: [UUID], from start: Tick, to end: Tick,
-                     format: ExportFormat) async throws -> [UUID: URL] {
-        throw EngineError.renderFailed("Stem export not implemented yet")
-    }
-}
-
 /// No-op engine for previews and tests.
 @MainActor
 public final class SilentEngine: AudioEngineControlling {
@@ -184,4 +167,11 @@ public final class SilentEngine: AudioEngineControlling {
     public func audioFileDuration(at url: URL) throws -> Double {
         throw EngineError.audioFileUnreadable(url.lastPathComponent)
     }
+    public func setPunch(enabled: Bool, start: Tick, end: Tick) {
+        transport.isPunchEnabled = enabled; transport.punchStart = start; transport.punchEnd = end
+    }
+    public func controlChange(trackID: UUID, kind: MIDIControlEvent.Kind, value: Double) {}
+    public func bounce(to url: URL, from start: Tick, to end: Tick, format: ExportFormat, normalize: Bool) async throws {}
+    public func bounceStems(to folder: URL, trackIDs: [UUID], from start: Tick, to end: Tick,
+                            format: ExportFormat) async throws -> [UUID: URL] { [:] }
 }

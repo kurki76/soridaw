@@ -143,4 +143,10 @@ final class PeaksEngine: AudioEngineControlling {
         guard let d = durations[url.lastPathComponent] else { throw EngineError.audioFileUnreadable(url.lastPathComponent) }
         return d
     }
+    func setPunch(enabled: Bool, start: Tick, end: Tick) {}
+    // Lead: v3 members (temporary contract defaults removed after M3 merge).
+    func controlChange(trackID: UUID, kind: MIDIControlEvent.Kind, value: Double) {}
+    func bounce(to url: URL, from start: Tick, to end: Tick, format: ExportFormat, normalize: Bool) async throws {}
+    func bounceStems(to folder: URL, trackIDs: [UUID], from start: Tick, to end: Tick,
+                     format: ExportFormat) async throws -> [UUID: URL] { [:] }
 }
