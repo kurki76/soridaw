@@ -5,7 +5,8 @@ import Foundation
 // - The first `addTake` on a region without takes first turns the region's current content into
 //   "Take 1", so it can be comped against the new take.
 // - A take "is active" when one comp segment covers the whole region; the region's `content` then
-//   mirrors that take so code that ignores comps still plays and draws the right recording.
+//   mirrors that take so code that ignores comps still plays and draws the right recording. For
+//   MIDI the region's `midiControllers` mirror the active take's controllers the same way.
 // - Comp segments are sorted, clipped to the region, never overlap (later segments in the array
 //   passed to `setCompSegments` paint over earlier ones) and adjacent segments of one take merge.
 
@@ -58,11 +59,13 @@ extension ProjectStore {
             if r.takes.isEmpty {
                 var first = Take(name: "Take 1", content: r.content)
                 if first.id == take.id { first.id = UUID() }
+                if case .midi = r.content { first.midiControllers = r.midiControllers }
                 r.takes = [first]
             }
             var t = take
             t.name = t.name.trimmingCharacters(in: .whitespacesAndNewlines)
             if t.name.isEmpty { t.name = "Take \(r.takes.count + 1)" }
+            t.midiControllers = t.content.isAudio ? [] : Self.sanitizedControllers(t.midiControllers)
             r.takes.append(t)
             if makeActive { Self.activate(t, in: &r) }
         }
@@ -83,7 +86,7 @@ extension ProjectStore {
         mutateRegion(id: regionID, actionName: "Comp") { r in
             let ids = Set(r.takes.map(\.id))
             r.compSegments = Self.normalizedComp(segments.filter { ids.contains($0.takeID) }, length: r.length)
-            if let active = r.activeTakeID, let t = r.take(id: active) { r.content = t.content }
+            if let active = r.activeTakeID, let t = r.take(id: active) { Self.activate(t, in: &r) }
         }
     }
 
@@ -132,6 +135,7 @@ extension ProjectStore {
     static func activate(_ take: Take, in r: inout Region) {
         r.compSegments = [CompSegment(start: 0, length: r.length, takeID: take.id)]
         r.content = take.content
+        if case .midi = take.content { r.midiControllers = take.midiControllers }
     }
 
     /// Paints segments in order (later wins), clips to 0..<length, merges touching segments of the
@@ -162,6 +166,15 @@ extension ProjectStore {
         return merged
     }
 
+    /// Each segment's take controllers inside the segment (region-relative), with the value each
+    /// controller held at the segment start restated there.
+    static func compControllers(_ segments: [(CompSegment, Take)]) -> [MIDIControlEvent] {
+        sanitizedControllers(segments.flatMap { seg, take in
+            Region.slicedControllers(take.midiControllers, cut: seg.start, length: seg.length)
+                .map { e -> MIDIControlEvent in var e = e; e.tick += seg.start; return e }
+        })
+    }
+
     static func flattened(_ r: Region, in project: Project) -> [Region] {
         var base = r
         base.takes = []
@@ -174,6 +187,7 @@ extension ProjectStore {
                 return n.filter { $0.start >= seg.start && $0.start < seg.start + seg.length }
             }
             base.content = RegionContent.midi(notes: notes.sorted { $0.start < $1.start }).withFreshNoteIDs()
+            base.midiControllers = compControllers(segments)
             return [base]
         }
         return segments.enumerated().map { i, pair in

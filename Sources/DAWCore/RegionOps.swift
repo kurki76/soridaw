@@ -39,6 +39,7 @@ public extension Region {
         r.takes = takes.map { t in
             var t = t
             t.content = t.content.sliced(cut: cut, length: r.length, offsetShift: shift)
+            t.midiControllers = Self.slicedControllers(t.midiControllers, cut: cut, length: r.length)
             return t
         }
         r.compSegments = compSegments.compactMap { seg in
