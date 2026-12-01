@@ -59,6 +59,7 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
         .background(EventMonitorView(onKeyDown: { session.handleKey($0) }))
         .environment(ui)
         .focusedSceneValue(\.soriSession, session)
+        .focusedSceneValue(\.soriArrangeFocused, ui.isArrangeFocused)
         .alert("작업을 완료할 수 없습니다", isPresented: Binding(
             get: { ui.errorMessage != nil },
             set: { if !$0 { ui.errorMessage = nil } }
@@ -118,9 +119,19 @@ struct SoriSessionKey: FocusedValueKey {
     typealias Value = SoriSession
 }
 
+struct SoriArrangeFocusedKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
 extension FocusedValues {
     var soriSession: SoriSession? {
         get { self[SoriSessionKey.self] }
         set { self[SoriSessionKey.self] = newValue }
+    }
+
+    /// True while the arrange area has keyboard focus (region menu items are enabled only then).
+    var soriArrangeFocused: Bool? {
+        get { self[SoriArrangeFocusedKey.self] }
+        set { self[SoriArrangeFocusedKey.self] = newValue }
     }
 }

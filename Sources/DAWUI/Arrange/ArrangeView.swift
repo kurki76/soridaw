@@ -12,6 +12,8 @@ public struct ArrangeView: View {
     let onSplit: () -> Void
 
     @State private var interaction = TimelineInteraction()
+    /// Keyboard focus of the arrange area; mirrored to `ui.isArrangeFocused` for the key handler and menus.
+    @FocusState private var isFocused: Bool
 
     public init(store: ProjectStore, engine: any AudioEngineControlling, ui: ArrangeViewState,
                 onOpenRegion: @escaping (UUID) -> Void = { _ in }, onSplit: @escaping () -> Void = {}) {
@@ -30,7 +32,7 @@ public struct ArrangeView: View {
                 ArrangeToolbar(store: store, ui: ui)
                     .frame(width: headerWidth)
                     .soriHairline(.trailing)
-                RulerView(store: store, engine: engine, ui: ui)
+                RulerView(store: store, engine: engine, ui: ui, onActivate: activate)
             }
             .frame(height: SoriLayout.rulerHeight)
             .background(SoriColor.panel)
@@ -57,13 +59,27 @@ public struct ArrangeView: View {
         .background(EventMonitorView(onScroll: handleScroll, onMagnify: handleMagnify))
         .onChange(of: contentWidth) { _, _ in clamp() }
         .onChange(of: contentHeight) { _, _ in clamp() }
-        .onAppear { interaction.onOpenRegion = onOpenRegion }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onChange(of: isFocused) { _, focused in ui.isArrangeFocused = focused }
+        .modifier(EditMenuCommands(session: SoriSession(store: store, engine: engine, ui: ui)))
+        .onAppear {
+            interaction.onOpenRegion = onOpenRegion
+            isFocused = true
+        }
+    }
+
+    /// Clicking the timeline, ruler or marker lane gives the arrange area keyboard focus.
+    private func activate() {
+        if !isFocused { isFocused = true }
     }
 
     private var timeline: some View {
         GeometryReader { geo in
             ZStack {
-                TimelineCanvasView(store: store, engine: engine, ui: ui, interaction: interaction, onSplit: onSplit)
+                TimelineCanvasView(store: store, engine: engine, ui: ui, interaction: interaction,
+                                   onSplit: onSplit, onActivate: activate)
                 PlayheadOverlay(engine: engine, ui: ui)
                 if store.project.tracks.isEmpty { emptyState }
             }
@@ -141,5 +157,20 @@ struct TrackHeaderColumn: View {
             }
         }
         .clipped()
+    }
+}
+
+/// Standard Edit-menu items (Cut/Copy/Paste/Delete/Select All) act on regions while the arrange area
+/// is focused. Keys are also handled earlier by `SoriSession.handleKey`; these cover menu clicks.
+private struct EditMenuCommands: ViewModifier {
+    let session: SoriSession
+
+    func body(content: Content) -> some View {
+        content
+            .onCommand(#selector(NSText.cut(_:))) { session.cutSelection() }
+            .onCommand(#selector(NSText.copy(_:))) { session.copySelection() }
+            .onCommand(#selector(NSText.paste(_:))) { session.paste() }
+            .onCommand(#selector(NSText.delete(_:))) { session.deleteSelectionOrMarker() }
+            .onCommand(#selector(NSText.selectAll(_:))) { session.selectAllRegions() }
     }
 }

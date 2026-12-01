@@ -8,6 +8,7 @@ struct TimelineCanvasView: View {
     let ui: ArrangeViewState
     let interaction: TimelineInteraction
     var onSplit: () -> Void = {}
+    var onActivate: () -> Void = {}
 
     @Environment(\.colorScheme) private var scheme
 
@@ -40,6 +41,7 @@ struct TimelineCanvasView: View {
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { v in
+                onActivate()
                 interaction.changed(start: content(v.startLocation), current: content(v.location), store: store, ui: ui)
             }
             .onEnded { v in
@@ -53,6 +55,12 @@ struct TimelineCanvasView: View {
 
     @ViewBuilder private var contextMenu: some View {
         let ids = store.selection.regionIDs
+        let session = SoriSession(store: store, engine: engine, ui: ui)
+        Button("잘라내기") { session.cutSelection() }.disabled(ids.isEmpty)
+        Button("복사") { session.copySelection() }.disabled(ids.isEmpty)
+        Button("재생헤드에 붙여넣기") { session.paste() }.disabled(!session.canPaste)
+        Button("복제") { session.duplicateSelection() }.disabled(ids.isEmpty)
+        Divider()
         Button("재생헤드에서 자르기") { onSplit() }
         Button("음소거 전환") {
             // Mixed selection → mute all; all muted → unmute all.
