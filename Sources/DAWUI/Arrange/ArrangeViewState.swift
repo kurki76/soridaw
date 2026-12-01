@@ -49,10 +49,13 @@ public final class ArrangeViewState {
     public var expandedTakeRegionIDs: Set<UUID> = []
     /// Selected automation point or time range (Delete erases it).
     public var automationSelection: AutomationSelection?
-    /// Track whose header volume is writing automation (a latch pass stays open until the transport stops).
-    var automationWriteTrackID: UUID?
-    /// Punch range shown on the ruler; the UI owns it and pushes every change to the engine (`setPunch`).
-    public var punch = PunchRange()
+    /// Owner whose header control is writing automation (a latch pass stays open until the transport stops).
+    var automationWriteOwner: AutomationOwner?
+    /// True while a latch pass is held open after its control was released during playback. It closes on
+    /// stop — the user's, or the transport stopping by itself (`SoriSession.closeLatchPassIfStopped`).
+    var isLatchPassHeld = false
+    /// The "버스·마스터" automation section under the tracks is expanded.
+    public var isBusAutomationExpanded = false
     /// Export dialog visibility.
     public var isExportPresented = false
 

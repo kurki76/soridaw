@@ -32,7 +32,7 @@ struct RulerView: View {
         let map = store.project.meterMap
         let scale = ui.scale
         let scrollX = ui.scrollX
-        let punch = punchDraft ?? ui.punch
+        let punch = punchDraft ?? shownPunch
         let cycle: (ClosedRange<Tick>, Bool)? = draft.map { ($0, true) }
             ?? (transport.cycleEnd > transport.cycleStart ? (transport.cycleStart...transport.cycleEnd, transport.isCycleEnabled) : nil)
 
@@ -90,14 +90,20 @@ struct RulerView: View {
         }
     }
 
+    /// The saved punch range (`project.punch`) as drawn; the never-set default stays hidden and cannot be grabbed.
+    private var shownPunch: PunchRange {
+        let p = PunchRange(store.project.punch)
+        return p.isUnset ? PunchRange() : p
+    }
+
     private var gesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
                 onActivate()
                 if punchGrab == nil {
                     let isOption = NSEvent.modifierFlags.contains(.option)
-                    let zone = RulerPunch.zone(x: v.startLocation.x + ui.scrollX, y: v.startLocation.y, punch: ui.punch, scale: ui.scale)
-                    if isOption || zone != nil { punchGrab = (isOption ? nil : zone, ui.punch) }
+                    let zone = RulerPunch.zone(x: v.startLocation.x + ui.scrollX, y: v.startLocation.y, punch: shownPunch, scale: ui.scale)
+                    if isOption || zone != nil { punchGrab = (isOption ? nil : zone, shownPunch) }
                 }
                 guard abs(v.translation.width) >= 3 else { return }
                 let bypass = NSEvent.modifierFlags.contains(.command)

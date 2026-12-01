@@ -60,7 +60,7 @@ private struct TransportCluster: View {
             HStack(spacing: SoriSpacing.xxs) {
                 TransportButton(symbol: "repeat", label: "사이클", isOn: transport.isCycleEnabled) { session.toggleCycle() }
                 TransportButton(symbol: "arrow.right.to.line", label: "펀치 녹음 (⌥ 드래그로 눈금자에 구간 지정)",
-                                isOn: session.ui.punch.isEnabled, onColor: SoriColor.record) { session.togglePunch() }
+                                isOn: session.punch.isEnabled, onColor: SoriColor.record) { session.togglePunch() }
                 TransportButton(symbol: "metronome", label: "메트로놈", isOn: transport.isMetronomeOn) { session.toggleMetronome() }
             }
         }

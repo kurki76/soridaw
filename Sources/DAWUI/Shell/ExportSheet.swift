@@ -39,7 +39,7 @@ struct ExportSheet: View {
             if settings.stems { stemList }
 
             HStack {
-                if let problem = settings.problem(project: project, transport: session.engine.transport, punch: session.ui.punch) {
+                if let problem = settings.problem(project: project, transport: session.engine.transport, punch: session.punch) {
                     Label(problem, systemImage: "exclamationmark.triangle").font(SoriFont.caption).foregroundStyle(SoriColor.record)
                 }
                 Spacer()
@@ -51,7 +51,7 @@ struct ExportSheet: View {
                     DispatchQueue.main.async { session.export(chosen) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(settings.problem(project: project, transport: session.engine.transport, punch: session.ui.punch) != nil)
+                .disabled(settings.problem(project: project, transport: session.engine.transport, punch: session.punch) != nil)
             }
         }
         .padding(SoriSpacing.xl)
@@ -66,12 +66,12 @@ struct ExportSheet: View {
         switch choice {
         case .song, .bars: return true
         case .cycle: return t.cycleEnd > t.cycleStart
-        case .punch: return session.ui.punch.isValid
+        case .punch: return session.punch.isValid
         }
     }
 
     private var rangeSummary: String {
-        guard let r = settings.ticks(project: project, transport: session.engine.transport, punch: session.ui.punch) else { return "—" }
+        guard let r = settings.ticks(project: project, transport: session.engine.transport, punch: session.punch) else { return "—" }
         let from = MusicalPosition(tick: r.start, project: project).formatted
         let to = MusicalPosition(tick: r.end, project: project).formatted
         return "\(from) – \(to) · \(TimeFormat.clock(seconds: project.seconds(from: r.start, to: r.end)))"

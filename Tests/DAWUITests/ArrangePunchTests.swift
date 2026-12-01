@@ -65,20 +65,55 @@ final class ArrangePunchTests: XCTestCase {
     func testTogglePunchUsesCycleRangeAndTellsEngine() {
         let engine = PunchSpyEngine()
         let s = SoriSession(store: ProjectStore(), engine: engine, ui: ArrangeViewState())
-        s.ui.punch = PunchRange(isEnabled: false, start: 0, end: 0)
+        XCTAssertTrue(s.punch.isUnset, "a new project has the v3.2 default range")
         engine.setCycle(enabled: false, start: 3_840, end: 7_680)
         s.togglePunch()
-        XCTAssertEqual(s.ui.punch, PunchRange(isEnabled: true, start: 3_840, end: 7_680))
+        XCTAssertEqual(s.punch, PunchRange(isEnabled: true, start: 3_840, end: 7_680))
+        XCTAssertEqual(s.store.project.punch, PunchSettings(isEnabled: true, start: 3_840, end: 7_680), "saved in the project")
         XCTAssertEqual(engine.punchCalls.last?.0, true)
         XCTAssertEqual(engine.punchCalls.last?.1, 3_840)
         s.togglePunch()
-        XCTAssertFalse(s.ui.punch.isEnabled)
+        XCTAssertFalse(s.punch.isEnabled)
+        XCTAssertEqual(s.punch.start, 3_840, "turning off keeps the range")
         XCTAssertEqual(engine.punchCalls.last?.0, false)
     }
 
     func testPunchWorksWithDefaultEngineNoOp() {
         let s = SoriSession(store: ProjectStore(), engine: SilentEngine(), ui: ArrangeViewState())
         s.togglePunch()
-        XCTAssertTrue(s.ui.punch.isEnabled, "UI keeps its own state even when the engine ignores punch")
+        XCTAssertTrue(s.punch.isEnabled, "the project keeps the state even when the engine ignores punch")
+        XCTAssertEqual(s.punch.end - s.punch.start, s.store.project.ticksPerBar * 4, "no cycle: four bars from the playhead")
+    }
+
+    func testSetPunchIsOneUndoStepAndIgnoresEmptyRanges() {
+        let engine = PunchSpyEngine()
+        let s = SoriSession(store: ProjectStore(), engine: engine, ui: ArrangeViewState())
+        s.setPunch(PunchRange(isEnabled: true, start: 960, end: 1_920))
+        s.setPunch(PunchRange(isEnabled: true, start: 1_920, end: 1_920))
+        XCTAssertEqual(s.store.project.punch, PunchSettings(isEnabled: true, start: 960, end: 1_920))
+        s.store.undo()
+        XCTAssertEqual(s.store.project.punch, PunchSettings())
+        s.syncEnginePunch()
+        XCTAssertEqual(engine.punchCalls.last?.0, false, "undo → engine follows the saved range")
+        XCTAssertEqual(engine.punchCalls.last?.2, PunchSettings().end)
+    }
+
+    func testSavedPunchRoundTripsAndReachesEngineOnOpen() throws {
+        let s = SoriSession(store: ProjectStore(), engine: PunchSpyEngine(), ui: ArrangeViewState())
+        s.setPunch(PunchRange(isEnabled: true, start: 1_920, end: 5_760))
+        let data = try JSONEncoder().encode(s.store.project)
+        let reopened = try JSONDecoder().decode(Project.self, from: data)
+        let engine = PunchSpyEngine()
+        let opened = SoriSession(store: ProjectStore(project: reopened), engine: engine, ui: ArrangeViewState())
+        opened.syncEnginePunch()
+        XCTAssertEqual(opened.punch, PunchRange(isEnabled: true, start: 1_920, end: 5_760))
+        XCTAssertEqual(engine.punchCalls.last.map { [$0.0 ? 1 : 0, $0.1, $0.2] }, [1, 1_920, 5_760])
+    }
+
+    func testUnsetDefaultIsHiddenButAUserRangeIsNot() {
+        XCTAssertTrue(PunchRange(PunchSettings()).isUnset)
+        XCTAssertFalse(PunchRange(isEnabled: true, start: 0, end: 3_840).isUnset)
+        XCTAssertEqual(PunchRange(isEnabled: false, start: 960, end: 1_920).settings,
+                       PunchSettings(isEnabled: false, start: 960, end: 1_920))
     }
 }

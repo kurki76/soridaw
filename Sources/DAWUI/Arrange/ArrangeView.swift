@@ -67,6 +67,8 @@ public struct ArrangeView: View {
                             offset: ui.scrollY) { ui.scrollY = $0 }
             }
 
+            ArrangeBusAutomationSection(store: store, engine: engine, ui: ui, onActivate: activate)
+
             HStack(spacing: 0) {
                 Color.clear.frame(width: headerWidth)
                 ScrollerBar(axis: .horizontal, contentLength: contentWidth, viewportLength: ui.viewportSize.width,

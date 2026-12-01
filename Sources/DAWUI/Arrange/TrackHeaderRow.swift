@@ -120,6 +120,13 @@ struct TrackHeaderRow: View {
     private var volumeRow: some View {
         let volume = volumeDraft ?? track.volume
         return HStack(spacing: SoriSpacing.xs) {
+            volumeControl(volume)
+            TrackHeaderPanControl(session: session, track: track)
+        }
+    }
+
+    private func volumeControl(_ volume: Double) -> some View {
+        HStack(spacing: SoriSpacing.xs) {
             Slider(value: Binding(get: { volume }, set: { v in
                 volumeDraft = v
                 if isWriting { session.writeVolumeAutomation(trackID: track.id, gain: v) }
@@ -145,7 +152,7 @@ struct TrackHeaderRow: View {
             Text(TimeFormat.decibels(gain: volume))
                 .font(SoriFont.captionNumber)
                 .foregroundStyle(SoriColor.secondaryText)
-                .frame(width: 52, alignment: .trailing)
+                .frame(width: 46, alignment: .trailing)
                 .accessibilityHidden(true)
         }
         .onTapGesture(count: 2) {

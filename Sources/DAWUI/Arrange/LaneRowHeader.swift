@@ -97,7 +97,7 @@ struct TrackHeaderAutomationModeMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("오토메이션 모드 — 터치/래치에서는 볼륨 슬라이더를 움직이는 동안 기록")
+        .help("오토메이션 모드 — 터치/래치에서는 볼륨 슬라이더·팬을 움직이는 동안 기록")
         .accessibilityLabel("오토메이션 모드")
         .accessibilityValue(Self.label(mode))
     }

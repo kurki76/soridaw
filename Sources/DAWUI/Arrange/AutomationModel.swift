@@ -2,21 +2,31 @@ import CoreGraphics
 import DAWCore
 import Foundation
 
-/// Selected automation in the arrange area: one point, or a time range on one lane.
+/// Selected automation in the arrange area: one point, or a time range on one lane of a track, bus or the master.
 public struct AutomationSelection: Equatable, Sendable {
-    public var trackID: UUID
+    public var owner: AutomationOwner
     public var laneID: UUID
     /// Index into the lane's (sorted) points.
     public var pointIndex: Int?
     /// Time range to erase.
     public var range: ClosedRange<Tick>?
 
+    public init(owner: AutomationOwner, laneID: UUID, pointIndex: Int? = nil, range: ClosedRange<Tick>? = nil) {
+        self.owner = owner; self.laneID = laneID; self.pointIndex = pointIndex; self.range = range
+    }
+
     public init(trackID: UUID, laneID: UUID, pointIndex: Int? = nil, range: ClosedRange<Tick>? = nil) {
-        self.trackID = trackID; self.laneID = laneID; self.pointIndex = pointIndex; self.range = range
+        self.init(owner: .track(trackID), laneID: laneID, pointIndex: pointIndex, range: range)
+    }
+
+    /// The owning track, when the lane belongs to a track.
+    public var trackID: UUID? {
+        if case let .track(id) = owner { return id }
+        return nil
     }
 }
 
-/// Automation targets a track offers, and how their values read.
+/// Automation targets an owner (track, bus, master) offers, and how their values read.
 enum AutomationTargets {
     struct Option: Hashable {
         var target: AutomationTarget
@@ -27,15 +37,24 @@ enum AutomationTargets {
 
     /// Volume, pan, mute, each send, and every parameter of every effect slot of `track`.
     static func options(for track: Track, project: Project) -> [Option] {
+        options(for: .track(track.id), project: project)
+    }
+
+    /// Targets of any owner: tracks get mixer, sends and effects; buses mixer and effects; the master volume only.
+    static func options(for owner: AutomationOwner, project: Project) -> [Option] {
+        let volume = Option(target: .volume, name: "볼륨", group: "믹서")
+        if case .master = owner { return [volume] }
         var out: [Option] = [
-            Option(target: .volume, name: "볼륨", group: "믹서"),
+            volume,
             Option(target: .pan, name: "팬", group: "믹서"),
             Option(target: .mute, name: "뮤트", group: "믹서"),
         ]
-        for send in track.sends {
-            out.append(Option(target: .sendLevel(send.id), name: "센드 → \(busName(send.busID, project))", group: "센드"))
+        if case let .track(id) = owner, let track = project.tracks.first(where: { $0.id == id }) {
+            for send in track.sends {
+                out.append(Option(target: .sendLevel(send.id), name: "센드 → \(busName(send.busID, project))", group: "센드"))
+            }
         }
-        for (i, slot) in track.effects.enumerated() {
+        for (i, slot) in effects(of: owner, in: project).enumerated() {
             let slotName = "\(i + 1). \(slot.kind.displayName)"
             for spec in EffectParameterSpec.specs(for: slot.kind) {
                 out.append(Option(target: .effect(slot.id, spec.key), name: spec.label, group: slotName))
@@ -45,15 +64,25 @@ enum AutomationTargets {
     }
 
     static func name(_ target: AutomationTarget, track: Track, project: Project) -> String {
+        name(target, owner: .track(track.id), project: project, sends: track.sends, effects: track.effects)
+    }
+
+    static func name(_ target: AutomationTarget, owner: AutomationOwner, project: Project) -> String {
+        let sends = trackOf(owner, project)?.sends ?? []
+        return name(target, owner: owner, project: project, sends: sends, effects: effects(of: owner, in: project))
+    }
+
+    private static func name(_ target: AutomationTarget, owner: AutomationOwner, project: Project,
+                             sends: [Send], effects: [EffectSlot]) -> String {
         switch target {
         case .volume: return "볼륨"
         case .pan: return "팬"
         case .mute: return "뮤트"
         case let .sendLevel(id):
-            let bus = track.sends.first { $0.id == id }.map { busName($0.busID, project) } ?? "?"
+            let bus = sends.first { $0.id == id }.map { busName($0.busID, project) } ?? "?"
             return "센드 → \(bus)"
         case let .effect(slotID, key):
-            guard let slot = track.effects.first(where: { $0.id == slotID }) else { return key }
+            guard let slot = effects.first(where: { $0.id == slotID }) else { return key }
             let label = EffectParameterSpec.specs(for: slot.kind).first { $0.key == key }?.label ?? key
             return "\(slot.kind.displayName) · \(label)"
         }
@@ -61,6 +90,10 @@ enum AutomationTargets {
 
     /// Human-readable value (0...1 normalised, contract v3 mapping).
     static func format(_ value: Double, target: AutomationTarget, track: Track) -> String {
+        format(value, target: target, effects: track.effects)
+    }
+
+    static func format(_ value: Double, target: AutomationTarget, effects: [EffectSlot]) -> String {
         switch target {
         case .volume, .sendLevel: return TimeFormat.decibels(gain: value * 2)
         case .pan:
@@ -68,7 +101,7 @@ enum AutomationTargets {
             return pan == 0 ? "C" : (pan < 0 ? "L\(-pan)" : "R\(pan)")
         case .mute: return value >= 0.5 ? "뮤트" : "켬"
         case let .effect(slotID, key):
-            guard let slot = track.effects.first(where: { $0.id == slotID }),
+            guard let slot = effects.first(where: { $0.id == slotID }),
                   let spec = EffectParameterSpec.specs(for: slot.kind).first(where: { $0.key == key })
             else { return String(format: "%.2f", value) }
             return spec.format(normalized: value)
@@ -86,6 +119,29 @@ enum AutomationTargets {
             guard let slot = track.effects.first(where: { $0.id == slotID }) else { return 0.5 }
             return EffectParameterSpec.normalized(slot, key: key)
         }
+    }
+
+    /// Display name of an owner: the track or bus name, or "마스터".
+    static func ownerName(_ owner: AutomationOwner, project: Project) -> String {
+        switch owner {
+        case let .track(id): return trackOf(owner, project)?.name ?? id.uuidString
+        case let .bus(id): return busName(id, project)
+        case .master: return "마스터"
+        }
+    }
+
+    /// Effect slots of the owner (none for the master).
+    static func effects(of owner: AutomationOwner, in project: Project) -> [EffectSlot] {
+        switch owner {
+        case .track: return trackOf(owner, project)?.effects ?? []
+        case let .bus(id): return project.buses.first { $0.id == id }?.effects ?? []
+        case .master: return []
+        }
+    }
+
+    private static func trackOf(_ owner: AutomationOwner, _ project: Project) -> Track? {
+        guard case let .track(id) = owner else { return nil }
+        return project.tracks.first { $0.id == id }
     }
 
     private static func busName(_ id: UUID, _ project: Project) -> String {
