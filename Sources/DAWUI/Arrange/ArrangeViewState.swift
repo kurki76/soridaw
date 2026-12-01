@@ -109,6 +109,8 @@ public final class ArrangeViewState {
             return "녹음 대기(R) 상태인 트랙이 없습니다. 녹음할 트랙의 R 버튼을 켜 주세요."
         case let EngineError.audioFileUnreadable(name):
             return "오디오 파일을 읽을 수 없습니다: \(name)"
+        case let EngineError.inputDeviceUnavailable(name):
+            return "입력 장치를 사용할 수 없습니다: \(name). 연결을 확인하거나 다른 장치를 선택해 주세요."
         case let EngineError.renderFailed(reason):
             return "렌더링에 실패했습니다: \(reason)"
         default:

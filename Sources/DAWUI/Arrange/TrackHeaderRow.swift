@@ -36,9 +36,15 @@ struct TrackHeaderRow: View {
                     TrackToggle(letter: "R", label: "녹음 대기", isOn: track.isRecordArmed, onColor: SoriColor.record) {
                         store.updateTrack(id: track.id, actionName: "Arm Track") { $0.isRecordArmed.toggle() }
                     }
+                    if track.kind == .audio {
+                        TrackToggle(letter: "I", label: "입력 모니터링", isOn: track.isInputMonitored, onColor: SoriColor.positive) {
+                            store.setInputMonitoring(id: track.id, !track.isInputMonitored)
+                        }
+                        .help("입력 모니터링 (녹음 대기 중 입력을 이 트랙으로 들려줌)")
+                    }
                 }
                 if height >= 54 { volumeRow }
-                MeterBar(engine: engine, trackID: track.id).frame(height: 5)
+                meterRow
             }
             .padding(.horizontal, SoriSpacing.m)
             .padding(.vertical, SoriSpacing.s)
@@ -84,6 +90,20 @@ struct TrackHeaderRow: View {
             .onSubmit(commitName)
             .onChange(of: isNameFocused) { _, focused in if !focused { commitName() } }
             .accessibilityLabel("트랙 이름")
+    }
+
+    /// While an audio track is armed the engine meters its input; the "입력" tag says so.
+    private var meterRow: some View {
+        let showsInput = track.kind == .audio && track.isRecordArmed
+        return HStack(spacing: SoriSpacing.xs) {
+            if showsInput {
+                Text("입력")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(SoriColor.record)
+                    .accessibilityLabel("미터가 입력 레벨을 표시 중")
+            }
+            MeterBar(engine: engine, trackID: track.id).frame(height: 5)
+        }
     }
 
     private var volumeRow: some View {
