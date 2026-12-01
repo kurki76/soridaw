@@ -49,7 +49,7 @@ struct RulerView: View {
                 ticks.addRect(CGRect(x: x - 0.5, y: size.height - h, width: 1, height: h))
                 if isBar, line.barIndex % labelBars == 0 {
                     ctx.draw(Text("\(line.barIndex + 1)").font(SoriFont.captionNumber).foregroundColor(palette.secondaryText),
-                             at: CGPoint(x: x + 3, y: size.height * 0.55), anchor: .leading)
+                             at: CGPoint(x: x + 3, y: size.height * 0.74), anchor: .leading)
                 }
             }
             ctx.fill(ticks, with: .color(palette.color(.gridBar)))

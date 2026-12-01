@@ -183,7 +183,7 @@ private struct TempoControls: View {
                     .onSubmit { store.setTempo(bpmDraft) }
                     .onChange(of: focused) { _, f in if !f { store.setTempo(bpmDraft) } }
                     .accessibilityLabel("템포 (BPM)")
-                Text("BPM").font(SoriFont.caption).foregroundStyle(SoriColor.secondaryText)
+                Text("BPM").font(SoriFont.caption).foregroundStyle(SoriColor.secondaryText).fixedSize()
                 Stepper("템포", value: Binding(get: { store.project.tempoBPM }, set: { store.setTempo($0.rounded()) }),
                         in: 20...300, step: 1)
                     .labelsHidden()

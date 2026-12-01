@@ -186,7 +186,7 @@ struct TrackHeaderRow: View {
             } label: {
                 HStack(spacing: 1) {
                     Image(systemName: shown ? "chevron.down" : "chevron.right").font(.system(size: 7, weight: .bold))
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").font(.system(size: 9))
+                    Image(systemName: "chart.xyaxis.line").font(.system(size: 9))
                     if count > 0 { Text("\(count)").font(.system(size: 9).monospacedDigit()) }
                 }
                 .foregroundStyle(shown ? SoriColor.token(.automation) : SoriColor.secondaryText)

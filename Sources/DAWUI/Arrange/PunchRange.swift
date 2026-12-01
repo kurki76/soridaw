@@ -6,9 +6,10 @@ import Foundation
 public struct PunchRange: Equatable, Sendable {
     public var isEnabled = false
     public var start: Tick = 0
-    public var end: Tick = ticksPerQuarter * 16
+    /// `end <= start` = no range set yet (nothing is drawn).
+    public var end: Tick = 0
 
-    public init(isEnabled: Bool = false, start: Tick = 0, end: Tick = ticksPerQuarter * 16) {
+    public init(isEnabled: Bool = false, start: Tick = 0, end: Tick = 0) {
         self.isEnabled = isEnabled; self.start = start; self.end = end
     }
 
@@ -20,7 +21,7 @@ enum RulerPunch {
     enum Zone: Equatable { case leftEdge, rightEdge, body }
 
     /// Vertical band of the punch bar inside the ruler.
-    static let band: ClosedRange<CGFloat> = 10...17
+    static let band: ClosedRange<CGFloat> = 10...15
     static let edgeReach: CGFloat = 5
 
     static func zone(x: CGFloat, y: CGFloat, punch: PunchRange, scale: TimelineScale) -> Zone? {
