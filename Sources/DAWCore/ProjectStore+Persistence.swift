@@ -1,0 +1,193 @@
+import Foundation
+
+// Bundle reading/writing and audio staging for unsaved projects.
+//
+//     MySong.soridaw/
+//       project.json   # Project (formatVersion 1)
+//       audio/         # recorded / imported audio
+
+extension ProjectStore {
+    /// Highest `Project.formatVersion` this build reads and the version it writes.
+    public static let supportedFormatVersion = 1
+    static let projectFileName = "project.json"
+    static let audioFolderName = "audio"
+
+    /// The bundle the engine should resolve audio against: the saved bundle, or a temporary
+    /// staging bundle for audio imported/recorded before the first save. Pass this to
+    /// `AudioEngineControlling.load(project:bundleURL:)` so unsaved audio plays.
+    public var workingBundleURL: URL {
+        if let bundleURL { return bundleURL }
+        if let stagingBundleURL { return stagingBundleURL }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SoriDAW-staging-\(UUID().uuidString).soridaw", isDirectory: true)
+        stagingBundleURL = url
+        return url
+    }
+
+    /// `<workingBundleURL>/audio`.
+    public var audioDirectoryURL: URL {
+        workingBundleURL.appendingPathComponent(Self.audioFolderName, isDirectory: true)
+    }
+
+    // MARK: Save
+
+    func writeBundle(to url: URL) throws {
+        // Saving mid-drag would write the project without its deferred overlap trimming.
+        while isInGesture { endGesture() }
+        guard url.isFileURL else { throw ProjectStoreError.notAFileURL(url.absoluteString) }
+        let fm = FileManager.default
+        let audioDir = url.appendingPathComponent(Self.audioFolderName, isDirectory: true)
+        do {
+            try fm.createDirectory(at: audioDir, withIntermediateDirectories: true)
+        } catch {
+            throw ProjectStoreError.fileOperationFailed("could not create \(audioDir.path): \(error.localizedDescription)")
+        }
+
+        // Carry audio over by copying; sources are removed only after the save succeeded.
+        // Name clashes with different contents get a unique name and the regions are rewritten.
+        var renames: [String: String] = [:]
+        for source in [stagingBundleURL, bundleURL].compactMap({ $0 })
+        where source.standardizedFileURL != url.standardizedFileURL {
+            let found = try copyAudioFolder(from: source.appendingPathComponent(Self.audioFolderName), to: audioDir)
+            renames.merge(found) { first, _ in first }
+        }
+        let saved = renames.isEmpty ? project : Self.renamingAudioFiles(in: project, renames)
+
+        var toWrite = saved
+        toWrite.formatVersion = Self.supportedFormatVersion
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        do {
+            try encoder.encode(toWrite).write(to: url.appendingPathComponent(Self.projectFileName), options: .atomic)
+        } catch {
+            throw ProjectStoreError.fileOperationFailed("could not write project.json: \(error.localizedDescription)")
+        }
+
+        if let staging = stagingBundleURL {
+            try? fm.removeItem(at: staging)
+            stagingBundleURL = nil
+        }
+        bundleURL = url
+        if saved != project { replaceProjectWithoutUndo(saved) }
+        missingAudioFiles = Self.missingAudio(in: saved, audioDir: audioDir)
+    }
+
+    /// Copies every file of `source` into `destination` (a missing source is fine). Identical files
+    /// already present are skipped; different ones are copied under a unique name.
+    /// The whole folder is copied (not just files the project references) so audio that only the
+    /// undo history refers to survives "Save As".
+    /// - Returns: renamed files, old name → new name.
+    private func copyAudioFolder(from source: URL, to destination: URL) throws -> [String: String] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: source.path) else { return [:] }
+        var renames: [String: String] = [:]
+        for name in names.sorted() {
+            let src = source.appendingPathComponent(name)
+            var target = name
+            if fm.fileExists(atPath: destination.appendingPathComponent(name).path) {
+                if fm.contentsEqual(atPath: src.path, andPath: destination.appendingPathComponent(name).path) { continue }
+                target = Self.uniqueFileName(name) { fm.fileExists(atPath: destination.appendingPathComponent($0).path) }
+                renames[name] = target
+            }
+            do {
+                try fm.copyItem(at: src, to: destination.appendingPathComponent(target))
+            } catch {
+                throw ProjectStoreError.fileOperationFailed("could not copy \(name): \(error.localizedDescription)")
+            }
+        }
+        return renames
+    }
+
+    static func renamingAudioFiles(in project: Project, _ renames: [String: String]) -> Project {
+        var p = project
+        for ti in p.tracks.indices {
+            for ri in p.tracks[ti].regions.indices {
+                if case let .audio(file, offset) = p.tracks[ti].regions[ri].content, let new = renames[file] {
+                    p.tracks[ti].regions[ri].content = .audio(file: new, offsetSeconds: offset)
+                }
+            }
+        }
+        return p
+    }
+
+    // MARK: Open
+
+    static func readBundle(_ url: URL) throws -> ProjectStore {
+        guard url.isFileURL else { throw ProjectStoreError.notAFileURL(url.absoluteString) }
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+            throw ProjectStoreError.bundleNotFound(path: url.path)
+        }
+        let file = url.appendingPathComponent(projectFileName)
+        guard let data = fm.contents(atPath: file.path) else {
+            throw ProjectStoreError.projectFileMissing(path: url.path)
+        }
+        let project = try decodeProject(data)
+        let store = ProjectStore(project: project)
+        store.bundleURL = url
+        store.missingAudioFiles = missingAudio(in: project, audioDir: url.appendingPathComponent(audioFolderName))
+        return store
+    }
+
+    private struct VersionProbe: Decodable { let formatVersion: Int }
+
+    /// Checks the version before decoding the whole document so newer files fail with
+    /// `unsupportedFormatVersion` rather than a decoding error.
+    static func decodeProject(_ data: Data) throws -> Project {
+        let decoder = JSONDecoder()
+        let version: Int
+        do {
+            version = try decoder.decode(VersionProbe.self, from: data).formatVersion
+        } catch {
+            throw ProjectStoreError.corruptProjectFile(reason: describe(error))
+        }
+        guard (1...supportedFormatVersion).contains(version) else {
+            throw ProjectStoreError.unsupportedFormatVersion(found: version, supported: supportedFormatVersion)
+        }
+        do {
+            return try decoder.decode(Project.self, from: data)
+        } catch {
+            throw ProjectStoreError.corruptProjectFile(reason: describe(error))
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        guard let e = error as? DecodingError else { return error.localizedDescription }
+        switch e {
+        case let .keyNotFound(key, ctx): return "missing “\(key.stringValue)” at \(path(ctx))"
+        case let .typeMismatch(_, ctx), let .valueNotFound(_, ctx), let .dataCorrupted(ctx):
+            return "\(ctx.debugDescription) at \(path(ctx))"
+        @unknown default: return e.localizedDescription
+        }
+    }
+
+    private static func path(_ ctx: DecodingError.Context) -> String {
+        ctx.codingPath.isEmpty ? "root" : ctx.codingPath.map(\.stringValue).joined(separator: ".")
+    }
+
+    // MARK: Audio references
+
+    /// Unique audio file names referenced by any region, in first-use order.
+    static func referencedAudioFiles(in project: Project) -> [String] {
+        var seen = Set<String>(), out: [String] = []
+        for t in project.tracks {
+            for r in t.regions {
+                if case let .audio(file, _) = r.content, seen.insert(file).inserted { out.append(file) }
+            }
+        }
+        return out
+    }
+
+    /// Unsafe names (paths escaping `audio/`) are always reported missing and never touched.
+    static func missingAudio(in project: Project, audioDir: URL) -> [String] {
+        referencedAudioFiles(in: project).filter {
+            !isSafeAudioFileName($0) || !FileManager.default.fileExists(atPath: audioDir.appendingPathComponent($0).path)
+        }
+    }
+
+    /// A plain file name inside `audio/`: no separators, no "..", not hidden, not empty.
+    static func isSafeAudioFileName(_ name: String) -> Bool {
+        !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
+    }
+}
