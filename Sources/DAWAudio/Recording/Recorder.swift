@@ -108,27 +108,6 @@ final class TakeWriter {
     }
 }
 
-/// Collects live notes for a record-armed instrument track.
-struct MIDITake {
-    let trackID: UUID
-    var notes: [MIDINote] = []
-    var held: [UInt8: (start: Tick, velocity: UInt8)] = [:]
-
-    mutating func noteOn(pitch: UInt8, velocity: UInt8, at tick: Tick) {
-        if held[pitch] != nil { noteOff(pitch: pitch, at: tick) }
-        held[pitch] = (tick, velocity)
-    }
-
-    mutating func noteOff(pitch: UInt8, at tick: Tick) {
-        guard let start = held.removeValue(forKey: pitch) else { return }
-        notes.append(MIDINote(pitch: pitch, velocity: max(1, start.velocity), start: start.start, length: max(1, tick - start.start)))
-    }
-
-    mutating func closeAll(at tick: Tick) {
-        for pitch in held.keys.sorted() { noteOff(pitch: pitch, at: tick) }
-    }
-}
-
 /// Maps input host times onto the timeline and turns takes into regions. Pure where possible.
 enum RecordingMath {
     /// Engine sample time corresponding to `hostTime`, from a clock (engine sample, host time) pair.
@@ -142,28 +121,19 @@ enum RecordingMath {
     ///   - inputStart: timeline sample (engine rate) where the first captured sample belongs,
     ///     already latency compensated.
     ///   - recordStart: timeline sample where recording began.
+    ///   - recordEnd: timeline sample where recording must end (punch out), if any.
     static func audioRegion(name: String, storedName: String, frames: Int64, fileSampleRate: Double,
-                            inputStart: Int64, recordStart: Int64, tempo: TempoMap) -> Region? {
+                            inputStart: Int64, recordStart: Int64, recordEnd: Int64? = nil, tempo: TempoMap) -> Region? {
         let skipSeconds = max(0, Double(recordStart - inputStart) / tempo.sampleRate)
         let regionStart = max(inputStart, recordStart)
-        let usableSeconds = Double(frames) / fileSampleRate - skipSeconds
+        var usableSeconds = Double(frames) / fileSampleRate - skipSeconds
+        if let recordEnd { usableSeconds = min(usableSeconds, Double(recordEnd - regionStart) / tempo.sampleRate) }
         guard usableSeconds > 0 else { return nil }
         let startTick = tempo.tick(atSample: regionStart)
         let endTick = tempo.tick(atSample: regionStart + Int64((usableSeconds * tempo.sampleRate).rounded()))
         guard endTick > startTick else { return nil }
         return Region(name: name, start: startTick, length: endTick - startTick,
                       content: .audio(file: storedName, offsetSeconds: skipSeconds))
-    }
-
-    static func midiRegion(name: String, take: MIDITake, recordStart: Tick, recordEnd: Tick) -> Region? {
-        guard !take.notes.isEmpty else { return nil }
-        let notes = take.notes.map { note -> MIDINote in
-            var relative = note
-            relative.start = max(0, note.start - recordStart)
-            return relative
-        }.sorted { $0.start < $1.start }
-        let lastEnd = notes.map { $0.start + $0.length }.max() ?? 1
-        return Region(name: name, start: recordStart, length: max(recordEnd - recordStart, lastEnd, 1), content: .midi(notes: notes))
     }
 
     /// File name for a new take: `Take-<track>-<yyyyMMdd-HHmmss>-<id>.wav`.

@@ -15,8 +15,16 @@ struct SynthParameters {
 
     static let minimumEnvelopeSeconds = 0.001
     static let filterDamping = 1.414_213_5 // 1/Q, Q = 0.707 (Butterworth)
+    /// CC1 at full opens the cutoff by this many octaves.
+    static let modulationOctaves = 4.0
+    /// Pitch bend range either way.
+    static let bendSemitones = 2.0
 
-    init(patch: SynthPatch, sampleRate: Double) {
+    /// Frequency ratio for a pitch-bend value (-1...1).
+    @inline(__always)
+    static func pitchScale(bend: Float) -> Double { pow(2, Double(bend) * bendSemitones / 12) }
+
+    init(patch: SynthPatch, sampleRate: Double, modulation: Float = 0) {
         waveform = patch.waveform
         let attack = max(patch.attack, Self.minimumEnvelopeSeconds) * sampleRate
         let decay = max(patch.decay, Self.minimumEnvelopeSeconds) * sampleRate
@@ -24,7 +32,8 @@ struct SynthParameters {
         attackStep = Float(1.0 / attack)
         decayStep = Float((1.0 - Double(sustain)) / decay)
         releaseSamples = Float(max(patch.release, Self.minimumEnvelopeSeconds) * sampleRate)
-        let cutoff = min(max(patch.cutoff, 20), sampleRate * 0.45)
+        let modulated = patch.cutoff * pow(2, Double(min(max(modulation, 0), 1)) * Self.modulationOctaves)
+        let cutoff = min(max(modulated, 20), sampleRate * 0.45)
         let g = tan(Double.pi * cutoff / sampleRate)
         let a1 = 1.0 / (1.0 + g * (g + Self.filterDamping))
         filterA1 = Float(a1)
@@ -41,6 +50,8 @@ struct SynthVoice {
 
     var isActive = false
     var isSequenced = false
+    /// Note-off arrived while the sustain pedal was down: released when the pedal lifts.
+    var isSustained = false
     var pitch: UInt8 = 0
     var gain: Float = 0
     var phase: Double = 0
@@ -65,6 +76,7 @@ struct SynthVoice {
     }
 
     mutating func release(params: SynthParameters) {
+        isSustained = false
         guard isActive, stage != .release else { return }
         stage = .release
         releaseStep = max(level, 1e-6) / max(params.releaseSamples, 1)
@@ -74,13 +86,14 @@ struct SynthVoice {
 
     /// Renders and adds `count` samples into `out`.
     @inline(__always)
-    mutating func render(into out: UnsafeMutablePointer<Float>, count: Int, params: SynthParameters) {
+    mutating func render(into out: UnsafeMutablePointer<Float>, count: Int, params: SynthParameters, pitchScale: Double = 1) {
         guard isActive else { return }
+        let step = increment * pitchScale
         for i in 0..<count {
             advanceEnvelope(params)
             if !isActive { return }
-            let raw = oscillator(params.waveform)
-            phase += increment
+            let raw = oscillator(params.waveform, step)
+            phase += step
             if phase >= 1 { phase -= 1 }
             // State-variable low-pass (topology-preserving transform).
             let v3 = raw - filterState2
@@ -110,7 +123,7 @@ struct SynthVoice {
     }
 
     @inline(__always)
-    private func oscillator(_ waveform: SynthPatch.Waveform) -> Float {
+    private func oscillator(_ waveform: SynthPatch.Waveform, _ increment: Double) -> Float {
         let p = phase
         switch waveform {
         case .sine:

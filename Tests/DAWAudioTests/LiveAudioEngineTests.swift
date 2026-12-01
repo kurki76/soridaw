@@ -191,6 +191,62 @@ final class LiveAudioEngineTests: XCTestCase {
         XCTAssertTrue(notes.allSatisfy { $0.start >= 0 && $0.length >= 1 })
     }
 
+    func testPunchRecordingKeepsOnlyThePunchRangeAndControllers() throws {
+        let engine = LiveAudioEngine()
+        var track = Track(name: "Keys", kind: .instrument)
+        track.isRecordArmed = true
+        engine.load(project: Fixture.project([track], tempo: 240), bundleURL: nil) // 1 beat = 0.25 s
+        try requireRendering(engine)
+        engine.setPunch(enabled: true, start: ticksPerQuarter * 8, end: ticksPerQuarter * 4)
+        XCTAssertTrue(engine.transport.isPunchEnabled)
+        XCTAssertEqual(engine.transport.punchStart, ticksPerQuarter * 4, "start/end are ordered")
+        XCTAssertEqual(engine.transport.punchEnd, ticksPerQuarter * 8)
+        try engine.startRecording()
+        spin(0.3)
+        engine.noteOn(trackID: track.id, pitch: 60, velocity: 100) // before punch-in (1 s)
+        spin(0.1)
+        engine.noteOff(trackID: track.id, pitch: 60)
+        spin(1.0)
+        engine.noteOn(trackID: track.id, pitch: 64, velocity: 100) // inside
+        engine.controlChange(trackID: track.id, kind: .controlChange(64), value: 1)
+        spin(0.1)
+        engine.noteOff(trackID: track.id, pitch: 64)
+        spin(0.8)
+        let region = try XCTUnwrap(engine.stopRecording()[track.id])
+        XCTAssertEqual(region.start, ticksPerQuarter * 4)
+        XCTAssertEqual(region.length, ticksPerQuarter * 4)
+        guard case let .midi(notes) = region.content else { return XCTFail("expected MIDI") }
+        XCTAssertEqual(notes.map(\.pitch), [64])
+        XCTAssertEqual(region.midiControllers.map(\.kind), [.controlChange(64)])
+    }
+
+    func testCycleRecordingStacksTakes() throws {
+        let engine = LiveAudioEngine()
+        var track = Track(name: "Keys", kind: .instrument)
+        track.isRecordArmed = true
+        engine.load(project: Fixture.project([track], tempo: 240), bundleURL: nil)
+        try requireRendering(engine)
+        engine.setCycle(enabled: true, start: 0, end: ticksPerQuarter * 4) // 1 s
+        try engine.startRecording()
+        for pitch in UInt8(60)..<UInt8(70) {
+            spin(0.25)
+            engine.noteOn(trackID: track.id, pitch: pitch, velocity: 100)
+            spin(0.05)
+            engine.noteOff(trackID: track.id, pitch: pitch)
+        }
+        let region = try XCTUnwrap(engine.stopRecording()[track.id])
+        XCTAssertEqual(region.start, 0)
+        XCTAssertEqual(region.length, ticksPerQuarter * 4)
+        XCTAssertGreaterThanOrEqual(region.takes.count, 3, "one take per pass")
+        XCTAssertEqual(region.content, region.takes.last?.content)
+        let pitches = region.takes.flatMap { take -> [UInt8] in
+            guard case let .midi(notes) = take.content else { return [] }
+            return notes.map(\.pitch)
+        }
+        XCTAssertEqual(pitches.sorted(), pitches, "passes are in order")
+        XCTAssertEqual(Set(pitches).count, pitches.count)
+    }
+
     /// Needs a microphone and permission: run with SORIDAW_HARDWARE_TESTS=1.
     func testAudioRecordingWritesWAVIntoBundle() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SORIDAW_HARDWARE_TESTS"] == "1",

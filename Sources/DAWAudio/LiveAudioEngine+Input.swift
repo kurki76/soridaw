@@ -156,7 +156,7 @@ extension LiveAudioEngine {
     }
 
     /// Closes the audio takes and turns them into regions on the record timeline.
-    func finishAudioTakes(recordStartTick: Tick, plan: TransportPlan) -> [UUID: Region] {
+    func finishAudioTakes(recordStartTick: Tick, window: RecordWindow, plan: TransportPlan) -> [UUID: Region] {
         guard hasAudioTakes else { return [:] }
         hasAudioTakes = false
         capturesBeforePermission = false
@@ -164,6 +164,8 @@ extension LiveAudioEngine {
         var regions: [UUID: Region] = [:]
         let tempo = graph.tempo
         let recordStart = tempo.samples(at: recordStartTick)
+        let windowStart = tempo.samples(at: window.start)
+        let windowEnd = window.end.map { tempo.samples(at: $0) }
         // Round-trip compensation: what the performer heard was output-latency late, and the
         // captured audio arrives input-latency late.
         let latency = (capture?.inputLatencySeconds ?? 0) + engine.outputNode.presentationLatency
@@ -177,9 +179,19 @@ extension LiveAudioEngine {
             }
             inputStart -= Int64((latency * tempo.sampleRate).rounded())
             let name = graph.project.tracks.first { $0.id == take.trackID }?.name ?? "Take"
-            if let region = RecordingMath.audioRegion(name: name, storedName: take.storedName, frames: frames,
-                                                      fileSampleRate: take.sampleRate, inputStart: inputStart,
-                                                      recordStart: recordStart, tempo: tempo) {
+            let region: Region?
+            if window.isCycle {
+                region = TakeBuilder.cycleAudioRegion(
+                    name: name, storedName: take.storedName, window: window, inputStart: inputStart,
+                    recordedSamples: Int64((Double(frames) * tempo.sampleRate / take.sampleRate).rounded()),
+                    plan: plan, tempo: tempo, minimumSamples: Int64(tempo.samplesPerBeat(at: window.start)))
+            } else {
+                region = RecordingMath.audioRegion(name: name, storedName: take.storedName, frames: frames,
+                                                   fileSampleRate: take.sampleRate, inputStart: inputStart,
+                                                   recordStart: max(recordStart, windowStart), recordEnd: windowEnd,
+                                                   tempo: tempo)
+            }
+            if let region {
                 regions[take.trackID] = region
             } else {
                 try? FileManager.default.removeItem(at: take.url)
