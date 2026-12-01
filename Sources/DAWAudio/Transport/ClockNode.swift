@@ -82,6 +82,19 @@ final class ClockCore: @unchecked Sendable {
 
     private func renderClicks(plan: TransportPlan, blockStart: Int64, frameCount: Int, out: UnsafeMutablePointer<Float>) {
         var cursor = 0
+        if plan.isPlaying, plan.hasCountIn {
+            // Count-in: whole bars of clicks in engine time, ending at the anchor.
+            let end = min(blockStart + Int64(frameCount), plan.anchor)
+            var beat = max(0, Int64((Double(blockStart - plan.countInStart) / plan.samplesPerBeat).rounded(.down)))
+            while countInBeatTime(beat, plan) < blockStart { beat += 1 }
+            while countInBeatTime(beat, plan) < end {
+                let offset = Int(countInBeatTime(beat, plan) - blockStart)
+                renderClick(out + cursor, count: offset - cursor)
+                cursor = offset
+                startClick(accent: beat % Int64(plan.beatsPerBar) == 0)
+                beat += 1
+            }
+        }
         if plan.isMetronomeOn {
             for chunk in PlaybackChunks(plan: plan, blockStart: blockStart, frameCount: frameCount) {
                 let chunkEnd = chunk.timelineStart + Int64(chunk.frameCount)
@@ -97,6 +110,11 @@ final class ClockCore: @unchecked Sendable {
             }
         }
         renderClick(out + cursor, count: frameCount - cursor)
+    }
+
+    @inline(__always)
+    private func countInBeatTime(_ beat: Int64, _ plan: TransportPlan) -> Int64 {
+        plan.countInStart + Int64((Double(beat) * plan.samplesPerBeat).rounded())
     }
 
     @inline(__always)

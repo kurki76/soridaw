@@ -7,6 +7,54 @@ struct ScheduledClip {
     var timelineEnd: Int64
     var fileOffset: Int64
     var buffer: AVAudioPCMBuffer
+    /// Linear fade lengths in samples, measured from the region start and back from the region end.
+    var fadeInFrames: Int64 = 0
+    var fadeOutFrames: Int64 = 0
+    /// The region's own end (before overlap clipping), where the fade-out reaches zero.
+    var regionEnd: Int64 = .max
+
+    init(timelineStart: Int64, timelineEnd: Int64, fileOffset: Int64, buffer: AVAudioPCMBuffer,
+         fadeInFrames: Int64 = 0, fadeOutFrames: Int64 = 0, regionEnd: Int64? = nil) {
+        self.timelineStart = timelineStart
+        self.timelineEnd = timelineEnd
+        self.fileOffset = fileOffset
+        self.buffer = buffer
+        self.fadeInFrames = max(0, fadeInFrames)
+        self.fadeOutFrames = max(0, fadeOutFrames)
+        self.regionEnd = regionEnd ?? timelineEnd
+    }
+
+    var hasFades: Bool { fadeInFrames > 0 || fadeOutFrames > 0 }
+
+    /// Gain of the fades at a timeline sample.
+    @inline(__always)
+    func fadeGain(atTimeline position: Int64) -> Float {
+        var gain: Float = 1
+        if fadeInFrames > 0 {
+            let into = position - timelineStart
+            if into < fadeInFrames { gain = Float(max(0, into)) / Float(fadeInFrames) }
+        }
+        if fadeOutFrames > 0 {
+            let left = regionEnd - position
+            if left < fadeOutFrames { gain = min(gain, Float(max(0, left)) / Float(fadeOutFrames)) }
+        }
+        return gain
+    }
+
+    /// Multiplies a slice copied from `bufferFrame` by the fade envelope.
+    func applyFades(to slice: AVAudioPCMBuffer, bufferFrame: Int64) {
+        guard hasFades, let data = slice.floatChannelData else { return }
+        let firstTimeline = timelineStart + (bufferFrame - fileOffset)
+        let frames = Int(slice.frameLength)
+        let fadeInEnd = timelineStart + fadeInFrames, fadeOutStart = regionEnd - fadeOutFrames
+        // Skip slices that lie entirely outside both fades.
+        if firstTimeline >= fadeInEnd, firstTimeline + Int64(frames) <= fadeOutStart { return }
+        for frame in 0..<frames {
+            let gain = fadeGain(atTimeline: firstTimeline + Int64(frame))
+            if gain == 1 { continue }
+            for channel in 0..<Int(slice.format.channelCount) { data[channel][frame] *= gain }
+        }
+    }
 }
 
 /// A piece of a clip to play at a given elapsed time.
@@ -109,11 +157,15 @@ struct SegmentPlanner {
             guard case let .audio(file, offsetSeconds) = region.content else { continue }
             do {
                 let buffer = try cache.buffer(for: AudioFileCache.resolve(file: file, bundleURL: bundleURL))
+                let start = tempo.samples(at: region.start)
+                let end = tempo.samples(at: region.start + region.length)
+                let length = Double(end - start)
+                let fadeIn = min(Self.frames(region.fadeInSeconds, tempo), length)
+                let fadeOut = min(Self.frames(region.fadeOutSeconds, tempo), length)
                 clips.append(ScheduledClip(
-                    timelineStart: tempo.samples(at: region.start),
-                    timelineEnd: tempo.samples(at: region.start + region.length),
+                    timelineStart: start, timelineEnd: end,
                     fileOffset: Int64((max(offsetSeconds, 0) * tempo.sampleRate).rounded()),
-                    buffer: buffer))
+                    buffer: buffer, fadeInFrames: Int64(fadeIn), fadeOutFrames: Int64(fadeOut), regionEnd: end))
             } catch let error as EngineError {
                 onError(error)
             } catch {
@@ -121,10 +173,17 @@ struct SegmentPlanner {
             }
         }
         clips.sort { $0.timelineStart < $1.timelineStart }
+        // (Overlap clipping below shortens playback only; fades keep the region's own end.)
         for index in clips.indices.dropLast() {
             clips[index].timelineEnd = min(clips[index].timelineEnd, clips[index + 1].timelineStart)
         }
         return clips
+    }
+}
+
+extension SegmentPlanner {
+    static func frames(_ seconds: Double, _ tempo: TempoMap) -> Double {
+        seconds.isFinite && seconds > 0 ? (seconds * tempo.sampleRate).rounded() : 0
     }
 }
 
@@ -165,6 +224,7 @@ final class AudioRegionScheduler {
         for segment in planner.segments(before: horizon) {
             let clip = planner.clips[segment.clipIndex]
             guard let slice = Self.slice(clip.buffer, from: segment.bufferFrame, count: segment.frameCount) else { continue }
+            clip.applyFades(to: slice, bufferFrame: segment.bufferFrame)
             let playerTime = segment.elapsedStart - playerStartElapsed
             player.scheduleBuffer(slice, at: AVAudioTime(sampleTime: AVAudioFramePosition(playerTime), atRate: sampleRate))
         }

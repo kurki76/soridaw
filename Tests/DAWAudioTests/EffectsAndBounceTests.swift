@@ -42,8 +42,8 @@ final class EffectRenderTests: XCTestCase {
     }
 
     func testDelayAddsEcho() throws {
-        // time 0 → 10 ms… use a known delay: t=0.5 → logLerp(0.01, 2) ≈ 0.141 s
-        let delay = EffectSlot(kind: .delay, parameters: ["time": 0.5, "feedback": 0, "mix": 0.5])
+        // t = 0.65 → logLerp(0.001, 2) ≈ 0.140 s
+        let delay = EffectSlot(kind: .delay, parameters: ["time": 0.65, "feedback": 0, "mix": 0.5])
         let dry = try render([])
         let wet = try render([delay])
         // Note lasts 6000 samples; the echo appears after it ends.
@@ -75,7 +75,7 @@ final class EffectRenderTests: XCTestCase {
     func testParameterMapping() {
         XCTAssertEqual(EffectMapping.eqGain(0.5), 0)
         XCTAssertEqual(EffectMapping.eqGain(1), 12)
-        XCTAssertEqual(EffectMapping.logLerp(0, EffectMapping.delayTimeRangeSeconds), 0.01, accuracy: 1e-9)
+        XCTAssertEqual(EffectMapping.logLerp(0, EffectMapping.delayTimeRangeSeconds), 0.001, accuracy: 1e-9)
         XCTAssertEqual(EffectMapping.logLerp(1, EffectMapping.delayTimeRangeSeconds), 2, accuracy: 1e-9)
         XCTAssertEqual(EffectMapping.reverbPreset(size: 0), .smallRoom)
         XCTAssertEqual(EffectMapping.reverbPreset(size: 1), .cathedral)

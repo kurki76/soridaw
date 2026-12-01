@@ -15,10 +15,13 @@ final class TransportPlan: @unchecked Sendable {
     let isMetronomeOn: Bool
     let samplesPerBeat: Double
     let beatsPerBar: Int
+    /// Engine time where a recording count-in starts clicking (== `anchor` when there is none).
+    let countInStart: Int64
 
     init(generation: Int64 = 0, isPlaying: Bool = false, anchor: Int64 = 0, startPosition: Int64 = 0,
          cycleEnabled: Bool = false, cycleStart: Int64 = 0, cycleEnd: Int64 = 0,
-         isMetronomeOn: Bool = false, samplesPerBeat: Double = 24_000, beatsPerBar: Int = 4) {
+         isMetronomeOn: Bool = false, samplesPerBeat: Double = 24_000, beatsPerBar: Int = 4,
+         countInStart: Int64? = nil) {
         self.generation = generation
         self.isPlaying = isPlaying
         self.anchor = anchor
@@ -29,7 +32,10 @@ final class TransportPlan: @unchecked Sendable {
         self.isMetronomeOn = isMetronomeOn
         self.samplesPerBeat = max(samplesPerBeat, 1)
         self.beatsPerBar = max(beatsPerBar, 1)
+        self.countInStart = min(countInStart ?? anchor, anchor)
     }
+
+    var hasCountIn: Bool { countInStart < anchor }
 
     var cycleLength: Int64 { cycleEnd - cycleStart }
 
@@ -58,7 +64,8 @@ final class TransportPlan: @unchecked Sendable {
     func with(isMetronomeOn: Bool) -> TransportPlan {
         TransportPlan(generation: generation, isPlaying: isPlaying, anchor: anchor, startPosition: startPosition,
                       cycleEnabled: isCycleActive, cycleStart: cycleStart, cycleEnd: cycleEnd,
-                      isMetronomeOn: isMetronomeOn, samplesPerBeat: samplesPerBeat, beatsPerBar: beatsPerBar)
+                      isMetronomeOn: isMetronomeOn, samplesPerBeat: samplesPerBeat, beatsPerBar: beatsPerBar,
+                      countInStart: countInStart)
     }
 }
 

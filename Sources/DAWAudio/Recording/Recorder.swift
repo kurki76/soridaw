@@ -1,63 +1,110 @@
 import AVFoundation
 import DAWCore
 
-/// Writes the input device to a WAV file from a tap (a background thread, not the render thread).
+/// Writes chosen channels of an `InputRing` to a 24-bit WAV file.
 ///
-/// The tap thread and the main thread share the file, so access is serialised with an
-/// unfair lock (acceptable here: taps do not run on the real-time render thread).
+/// `drain` runs on the recorder's serial queue (never the I/O or render thread), so the file
+/// needs no further locking.
 final class AudioTake: @unchecked Sendable {
     let trackID: UUID
     let url: URL
     /// Name stored in the region: relative to `<bundle>/audio/`, or absolute when there is no bundle.
     let storedName: String
-    let sampleRate: Double
-    private let lock: UnsafeMutablePointer<os_unfair_lock>
+    let channels: [Int]
+    let ring: InputRing
+    /// Absolute ring frame of the first recorded sample.
+    let firstFrame: Int64
+    var sampleRate: Double { ring.sampleRate }
     private var file: AVAudioFile?
-    private var frames: Int64 = 0
-    private var firstHost: UInt64 = 0
-    private var failures = 0
+    private var nextFrame: Int64
+    private(set) var failures = 0
 
-    init(trackID: UUID, url: URL, storedName: String, format: AVAudioFormat) throws {
+    init(trackID: UUID, url: URL, storedName: String, channels: [Int], ring: InputRing, firstFrame: Int64) throws {
         self.trackID = trackID
         self.url = url
         self.storedName = storedName
-        sampleRate = format.sampleRate
-        lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
-        lock.initialize(to: os_unfair_lock())
+        self.channels = channels
+        self.ring = ring
+        self.firstFrame = firstFrame
+        nextFrame = firstFrame
         file = try AVAudioFile(forWriting: url,
-                               settings: OfflineRenderer.wavSettings(sampleRate: format.sampleRate,
-                                                                     channels: Int(format.channelCount)),
+                               settings: OfflineRenderer.wavSettings(sampleRate: ring.sampleRate, channels: channels.count),
                                commonFormat: .pcmFormatFloat32, interleaved: false)
     }
 
-    deinit { lock.deallocate() }
+    var frames: Int64 { nextFrame - firstFrame }
 
-    private func locked<T>(_ body: () -> T) -> T {
-        os_unfair_lock_lock(lock)
-        defer { os_unfair_lock_unlock(lock) }
-        return body()
+    /// Writes everything the ring holds past `nextFrame`. Recorder queue.
+    func drain() {
+        guard let file else { return }
+        let written = ring.written.load()
+        let oldest = written - Int64(ring.capacity) + 1
+        if nextFrame < oldest {
+            // The writer fell behind the ring: keep time aligned with silence for the lost part.
+            failures += 1
+            writeSilence(count: oldest - nextFrame, to: file)
+        }
+        while nextFrame < written {
+            let count = Int(min(written - nextFrame, Int64(Self.chunkFrames)))
+            guard let buffer = ring.copy(from: nextFrame, count: count, channels: channels) else { failures += 1; return }
+            do { try file.write(from: buffer) } catch { failures += 1 }
+            nextFrame += Int64(count)
+        }
     }
 
-    /// Tap thread.
-    func append(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime) {
-        locked {
-            guard let file else { return }
-            if frames == 0, firstHost == 0, time.isHostTimeValid { firstHost = time.hostTime }
-            do {
-                try file.write(from: buffer)
-                frames += Int64(buffer.frameLength)
-            } catch {
-                failures += 1
+    private static let chunkFrames = 16_384
+
+    private func writeSilence(count: Int64, to file: AVAudioFile) {
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: ring.sampleRate,
+                                         channels: AVAudioChannelCount(channels.count), interleaved: false),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        for channel in 0..<channels.count { buffer.floatChannelData?[channel].update(repeating: 0, count: Int(count)) }
+        try? file.write(from: buffer)
+        nextFrame += count
+    }
+
+    /// Final drain and close. Recorder queue.
+    func finish() -> (frames: Int64, failures: Int) {
+        drain()
+        file = nil
+        return (frames, failures)
+    }
+}
+
+/// Drains audio takes from the input ring on a background queue.
+final class TakeWriter {
+    static let interval: DispatchTimeInterval = .milliseconds(50)
+    private let queue = DispatchQueue(label: "SoriDAW.TakeWriter", qos: .userInitiated)
+    private var timer: DispatchSourceTimer?
+    private var takes: [AudioTake] = []
+
+    func start(_ takes: [AudioTake]) {
+        stopTimer()
+        queue.sync { self.takes = takes }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + Self.interval, repeating: Self.interval)
+        timer.setEventHandler { [weak self] in self?.takes.forEach { $0.drain() } }
+        timer.resume()
+        self.timer = timer
+    }
+
+    /// Stops draining and closes every take (main thread; waits for the queue).
+    func finish() -> [(take: AudioTake, frames: Int64, failures: Int)] {
+        stopTimer()
+        return queue.sync {
+            let results = takes.map { take -> (take: AudioTake, frames: Int64, failures: Int) in
+                let result = take.finish()
+                return (take, result.frames, result.failures)
             }
+            takes = []
+            return results
         }
     }
 
-    /// Closes the file; later tap callbacks are ignored. Returns what was captured.
-    func finish() -> (frames: Int64, firstHostTime: UInt64, failures: Int) {
-        locked {
-            file = nil
-            return (frames, firstHost, failures)
-        }
+    private func stopTimer() {
+        timer?.cancel()
+        timer = nil
     }
 }
 

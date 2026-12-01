@@ -46,8 +46,12 @@ final class EngineGraph {
 
     var sampleRate: Double { format.sampleRate }
 
-    init(engine: AVAudioEngine, sampleRate: Double, installsMeters: Bool) {
+    /// Live input shared with monitor nodes (nil for offline rendering).
+    let inputRings: SnapshotBox<InputRing>?
+
+    init(engine: AVAudioEngine, sampleRate: Double, installsMeters: Bool, inputRings: SnapshotBox<InputRing>? = nil) {
         self.engine = engine
+        self.inputRings = inputRings
         self.installsMeters = installsMeters
         format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
         tempo = TempoMap(sampleRate: sampleRate, tempoBPM: project.tempoBPM)
@@ -99,12 +103,14 @@ final class EngineGraph {
                 strip.track = track
                 if old.effects != track.effects { strip.updateEffects(track.effects) }
                 strip.applyMix(track, anySoloed: anySoloed)
+                strip.applyMonitoring(track)
                 if old.regions != track.regions || old.synth != track.synth || update.timingChanged || bundleChanged {
                     if refreshContent(of: strip) { update.rescheduledTracks.insert(track.id) }
                 }
             } else {
                 strips[track.id]?.teardown()
-                let strip = TrackStrip(track: track, engine: engine, format: format, transport: transport)
+                let strip = TrackStrip(track: track, engine: engine, format: format, transport: transport,
+                                       inputRings: inputRings)
                 strip.connect(to: masterMixer, bus: masterMixer.nextAvailableInputBus)
                 strip.applyMix(track, anySoloed: anySoloed)
                 if installsMeters { strip.meter.install(on: strip.mixer) }
@@ -147,7 +153,13 @@ final class EngineGraph {
 
     // MARK: - Transport
 
-    func makePlan(isPlaying: Bool, startTick: Tick, anchor: Int64, settings: TransportSettings) -> TransportPlan {
+    /// Samples in `bars` bars of metronome beats.
+    func countInFrames(bars: Int) -> Int64 {
+        Int64((Double(max(0, bars) * tempo.beatsPerBar) * tempo.samplesPerBeat).rounded())
+    }
+
+    func makePlan(isPlaying: Bool, startTick: Tick, anchor: Int64, settings: TransportSettings,
+                  countInFrames: Int64 = 0) -> TransportPlan {
         generation += 1
         return TransportPlan(
             generation: generation, isPlaying: isPlaying, anchor: anchor,
@@ -155,13 +167,15 @@ final class EngineGraph {
             cycleEnabled: settings.isCycleEnabled,
             cycleStart: tempo.samples(at: settings.cycleStart), cycleEnd: tempo.samples(at: settings.cycleEnd),
             isMetronomeOn: settings.isMetronomeOn,
-            samplesPerBeat: tempo.samplesPerBeat, beatsPerBar: tempo.beatsPerBar)
+            samplesPerBeat: tempo.samplesPerBeat, beatsPerBar: tempo.beatsPerBar,
+            countInStart: anchor - max(0, countInFrames))
     }
 
     /// Publishes a playing plan and (re)starts every audio player at `anchor`.
     @discardableResult
-    func startTransport(atTick tick: Tick, anchor: Int64, settings: TransportSettings, horizon: Int64) -> TransportPlan {
-        let plan = makePlan(isPlaying: true, startTick: tick, anchor: anchor, settings: settings)
+    func startTransport(atTick tick: Tick, anchor: Int64, settings: TransportSettings, horizon: Int64,
+                        countInFrames: Int64 = 0) -> TransportPlan {
+        let plan = makePlan(isPlaying: true, startTick: tick, anchor: anchor, settings: settings, countInFrames: countInFrames)
         transport.publish(plan)
         for strip in strips.values { strip.scheduler?.start(plan: plan, atEngineTime: anchor, horizon: horizon) }
         return plan
