@@ -28,4 +28,4 @@ main에 네 브랜치를 병합하고 앱을 연결했다. 각 워크스페이�
 ## core-model
 - [x] `audio-engine-unsaved-recordings.md`: 스테이징 번들(`workingBundleURL`)로 이미 해결됨. 엔진이 그 URL로 로드되면
   녹음이 `<staging>/audio/`에 상대 이름으로 쓰이고 `save(to:)`가 복사한다. 남은 일은 arrange-ui 첫 로드 항목.
-- [ ] (선택) 절대 경로 오디오 리전이 남아 있으면 `save(to:)`에서 번들로 복사하는 방어 처리.
+- [x] (선택) 절대 경로 오디오 리전이 남아 있으면 `save(to:)`에서 번들로 복사하는 방어 처리. ✅ 8b93f7d

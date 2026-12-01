@@ -286,11 +286,19 @@ public final class ProjectStore {
         mutateRegion(id: id, actionName: actionName, resolveOverlaps: false, change)
     }
 
+    /// Applies `change` to one region, then keeps its fades within its length: a moved left edge
+    /// (left trim) shortens the fade-in first, a moved right edge the fade-out.
     func mutateRegion(id: UUID, actionName: String, resolveOverlaps: Bool, _ change: (inout Region) -> Void) {
         apply(actionName, overlapWinners: resolveOverlaps ? [id] : []) { p in
             for ti in p.tracks.indices {
                 if let ri = p.tracks[ti].regions.firstIndex(where: { $0.id == id }) {
-                    change(&p.tracks[ti].regions[ri]); return
+                    let old = p.tracks[ti].regions[ri]
+                    var r = old
+                    change(&r)
+                    let edge: RegionEdge? = r.start != old.start && r.end == old.end ? .leading
+                        : r.start == old.start && r.end != old.end ? .trailing : nil
+                    p.tracks[ti].regions[ri] = r.clampingFades(in: p, moved: edge)
+                    return
                 }
             }
         }
