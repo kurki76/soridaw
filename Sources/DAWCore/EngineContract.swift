@@ -106,16 +106,6 @@ public protocol AudioEngineControlling: AnyObject {
     func audioFileDuration(at url: URL) throws -> Double
 }
 
-/// Temporary v2 defaults so every conformer still compiles while the owners implement them.
-/// TODO(M2, audio-engine): implement each in `LiveAudioEngine`; then delete this extension.
-public extension AudioEngineControlling {
-    var inputDevices: [AudioInputDevice] { [] }
-    var selectedInputDeviceID: String? { nil }
-    func selectInputDevice(id: String?) throws {}
-    func waveformPeaks(file: String) async -> WaveformPeaks? { nil }
-    func audioFileDuration(at url: URL) throws -> Double { throw EngineError.audioFileUnreadable(url.lastPathComponent) }
-}
-
 /// No-op engine for previews and tests.
 @MainActor
 public final class SilentEngine: AudioEngineControlling {
@@ -135,4 +125,11 @@ public final class SilentEngine: AudioEngineControlling {
     public func noteOff(trackID: UUID, pitch: UInt8) {}
     public func meter(for trackID: UUID?) -> MeterLevel { MeterLevel() }
     public func bounce(to url: URL, from start: Tick, to end: Tick) async throws {}
+    public var inputDevices: [AudioInputDevice] { [] }
+    public var selectedInputDeviceID: String? { nil }
+    public func selectInputDevice(id: String?) throws {}
+    public func waveformPeaks(file: String) async -> WaveformPeaks? { nil }
+    public func audioFileDuration(at url: URL) throws -> Double {
+        throw EngineError.audioFileUnreadable(url.lastPathComponent)
+    }
 }

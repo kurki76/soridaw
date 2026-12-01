@@ -131,6 +131,10 @@ final class PeaksEngine: AudioEngineControlling {
     func noteOff(trackID: UUID, pitch: UInt8) {}
     func meter(for trackID: UUID?) -> MeterLevel { MeterLevel() }
     func bounce(to url: URL, from start: Tick, to end: Tick) async throws {}
+    // Lead: contract v2 defaults were removed after M2 merge; explicit no-op input devices.
+    var inputDevices: [AudioInputDevice] { [] }
+    var selectedInputDeviceID: String? { nil }
+    func selectInputDevice(id: String?) throws {}
     func waveformPeaks(file: String) async -> WaveformPeaks? {
         file == "a.wav" ? WaveformPeaks(sampleRate: 48_000, framesPerBucket: 256, minimum: [-0.5], maximum: [0.5]) : nil
     }
