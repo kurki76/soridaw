@@ -4,9 +4,18 @@ import SwiftUI
 /// Properties of the current selection: track, synth patch, effect parameters, region.
 public struct InspectorView: View {
     let store: ProjectStore
+    /// Source of input device information for audio tracks; nil shows the fallback channel list.
+    let engine: (any AudioEngineControlling)?
 
+    /// Inspector without device information (audio track inputs offer channels 1–2).
     public init(store: ProjectStore) {
+        self.init(store: store, engine: nil)
+    }
+
+    /// Inspector that lists the engine's input device channels for audio tracks.
+    public init(store: ProjectStore, engine: (any AudioEngineControlling)?) {
         self.store = store
+        self.engine = engine
     }
 
     /// Selected regions that still exist, in timeline order.
@@ -31,6 +40,9 @@ public struct InspectorView: View {
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {
                         trackSection(track)
+                        if track.kind == .audio {
+                            TrackInputSection(store: store, engine: engine, track: track)
+                        }
                         regionSection(regions(on: track))
                         if let patch = track.synth { synthSection(track, patch: patch) }
                         effectsSection(track)
@@ -61,9 +73,9 @@ public struct InspectorView: View {
             }
             CommitTextField(label: "이름", value: track.name) { text in
                 let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty else { return false }
+                guard !name.isEmpty else { return nil }
                 store.updateTrack(id: track.id, actionName: "Rename Track") { $0.name = name }
-                return true
+                return store.track(id: track.id)?.name
             }
             .id(track.id) // a half-typed name must never be committed to another track
         }
@@ -90,21 +102,21 @@ public struct InspectorView: View {
         return InspectorSection(title: "리전") {
             CommitTextField(label: "이름", value: region.name) { text in
                 let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty else { return false }
+                guard !name.isEmpty else { return nil }
                 store.mutateRegion(id: region.id, actionName: "Rename Region") { $0.name = name }
-                return true
+                return store.region(id: region.id)?.region.name
             }
             CommitTextField(label: "시작",
                             value: BarBeatText.position(region.start, signature: signature)) { text in
-                guard let start = BarBeatText.parsePosition(text, signature: signature) else { return false }
+                guard let start = BarBeatText.parsePosition(text, signature: signature) else { return nil }
                 store.moveRegion(id: region.id, toTrack: trackID, start: start)
-                return true
+                return store.region(id: region.id).map { BarBeatText.position($0.region.start, signature: signature) }
             }
             CommitTextField(label: "길이",
                             value: BarBeatText.duration(region.length, signature: signature)) { text in
-                guard let length = BarBeatText.parseDuration(text, signature: signature) else { return false }
+                guard let length = BarBeatText.parseDuration(text, signature: signature) else { return nil }
                 store.resizeRegion(id: region.id, start: region.start, length: length)
-                return true
+                return store.region(id: region.id).map { BarBeatText.duration($0.region.length, signature: signature) }
             }
             Text(regionTimeSummary(region))
                 .font(SoriFont.captionNumber)
@@ -112,6 +124,7 @@ public struct InspectorView: View {
             Text("마디.박.틱 형식 (길이는 마디.박.틱 수)")
                 .font(SoriFont.caption)
                 .foregroundStyle(SoriColor.secondaryText.opacity(0.8))
+            if region.hasAudioContent { RegionFadeFields(store: store, region: region) }
         }
     }
 
@@ -205,6 +218,6 @@ public struct InspectorView: View {
 #Preview("인스펙터") {
     let store = EditorPreviewData.store()
     EditorFocus.shared.effectSlotID = store.project.tracks.first?.effects.first?.id
-    return InspectorView(store: store)
+    return InspectorView(store: store, engine: SilentEngine())
         .frame(width: 260, height: 760)
 }
