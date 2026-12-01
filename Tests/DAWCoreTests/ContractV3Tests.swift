@@ -87,6 +87,20 @@ final class ContractV3Tests: XCTestCase {
         XCTAssertEqual(decoded, p)
     }
 
+    func testAutomationInterpolation() {
+        var lane = AutomationLane(target: .volume)
+        XCTAssertNil(lane.value(at: 0))
+        lane.points = [AutomationPoint(tick: 100, value: 0.2),
+                       AutomationPoint(tick: 200, value: 0.6, curve: .hold),
+                       AutomationPoint(tick: 300, value: 1.0),
+                       AutomationPoint(tick: 300, value: 0.0)] // jump at the same tick
+        XCTAssertEqual(lane.value(at: 0), 0.2)
+        XCTAssertEqual(lane.value(at: 150)!, 0.4, accuracy: 1e-12)
+        XCTAssertEqual(lane.value(at: 250), 0.6, "hold keeps the earlier value")
+        XCTAssertEqual(lane.value(at: 300), 0.0, "last point at a tick wins")
+        XCTAssertEqual(lane.value(at: 10_000), 0.0)
+    }
+
     @MainActor func testSilentEngineHasPunchDefaults() async throws {
         let engine = SilentEngine()
         XCTAssertFalse(engine.transport.isPunchEnabled)

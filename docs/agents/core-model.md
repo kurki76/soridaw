@@ -34,7 +34,7 @@
 2. 센드·출력: `addSend(trackID:busID:) -> UUID`, `setSend(trackID:sendID:level:preFader:)`, `removeSend`, `setTrackOutput(id:busID:)`.
 3. 오토메이션: `addAutomationLane(owner:target:) -> UUID`(owner = 트랙/버스/마스터), `removeAutomationLane`,
    `setAutomationPoints(owner:laneID:_:)`(정렬·0...1 클램프), `setAutomationMode(trackID:_:)`,
-   `automationValue(lane:at:) -> Double`(linear/hold 보간 — 엔진과 UI가 같은 함수를 쓰도록 DAWCore에 둔다),
+   보간은 계약의 `AutomationLane.value(at:)`(리드 구현)을 쓴다 — 점은 항상 tick 순으로 정렬해 저장,
    제스처 기록 도우미: `beginAutomationWrite(owner:laneID:)`, `writeAutomation(value:at:)`, `endAutomationWrite()`(touch/latch, 1단계).
    리전 이동/복사 시 오토메이션은 따라가지 않는다(트랙 레인 고정).
 4. 템포·박자: `setTempoChanges(_:)`, `addTempoChange(at:bpm:)`, `removeTempoChange(at:)`, `setMeterChanges`/`add`/`remove`.

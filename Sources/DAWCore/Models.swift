@@ -294,6 +294,27 @@ public struct AutomationLane: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+public extension AutomationLane {
+    /// Value at `tick` (0...1): before the first point = first value, after the last = last value,
+    /// between points `.linear` interpolates and `.hold` keeps the earlier point's value.
+    /// Points must be sorted by tick (core-model keeps them sorted). nil when the lane has no points.
+    func value(at tick: Tick) -> Double? {
+        guard let first = points.first, let last = points.last else { return nil }
+        if tick <= first.tick { return first.value }
+        if tick >= last.tick { return last.value }
+        // Binary search for the last point at or before `tick`.
+        var low = 0, high = points.count - 1
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if points[mid].tick <= tick { low = mid } else { high = mid - 1 }
+        }
+        let a = points[low], b = points[low + 1]
+        guard a.curve == .linear, b.tick > a.tick else { return a.value }
+        let t = Double(tick - a.tick) / Double(b.tick - a.tick)
+        return a.value + (b.value - a.value) * t
+    }
+}
+
 /// v3: `read` plays lanes; `touch`/`latch` record while the user moves a control; `off` ignores lanes.
 public enum AutomationMode: String, Codable, CaseIterable, Sendable { case off, read, touch, latch }
 

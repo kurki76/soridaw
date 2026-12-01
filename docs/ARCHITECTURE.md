@@ -100,6 +100,7 @@
 
 오토메이션 값은 항상 0...1: 볼륨 ↔ 선형 0...2(0.5 = 1.0 = 0 dB), 팬 ↔ -1...1, 뮤트 ≥ 0.5, 센드 ↔ 0...2,
 이펙트 파라미터는 위 표의 정규화 값 그대로. `.linear`는 다음 점까지 직선, `.hold`는 다음 점까지 유지.
+보간은 `AutomationLane.value(at:)` 하나로 통일(계약 파일에 구현).
 
 템포 맵: `Project.seconds(at:)`, `tick(at:)`, `tempo(at:)`가 `tempoChanges`를 따른다(계약 파일에 구현, `ContractV3Tests`).
 오디오 리전은 초 길이를 유지한다 — 템포가 바뀌면 core-model이 틱 길이를 다시 계산한다.
