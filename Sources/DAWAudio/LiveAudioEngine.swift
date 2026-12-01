@@ -33,6 +33,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
     private var inputTapInstalled = false
     private var isInputEnabled = false
     private var pendingRecordedRegions: [UUID: Region] = [:]
+    private let waveforms = WaveformCache()
 
     /// Most recent non-fatal problem (unreadable file, engine start failure, ...).
     public private(set) var lastError: EngineError?
@@ -173,6 +174,16 @@ public final class LiveAudioEngine: AudioEngineControlling {
         try await Task.detached(priority: .userInitiated) {
             try OfflineRenderer.bounce(project: project, bundleURL: bundleURL, to: url, from: start, to: end)
         }.value
+    }
+
+    // MARK: - Files (v2)
+
+    public func waveformPeaks(file: String) async -> WaveformPeaks? {
+        await waveforms.peaks(for: AudioFileCache.resolve(file: file, bundleURL: graph.bundleURL))
+    }
+
+    public func audioFileDuration(at url: URL) throws -> Double {
+        try WaveformCache.duration(of: url)
     }
 
     // MARK: - Transport internals
