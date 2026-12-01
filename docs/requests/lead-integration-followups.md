@@ -10,14 +10,14 @@ main에 네 브랜치를 병합하고 앱을 연결했다. 각 워크스페이�
   표의 범위와 기본값을 테스트로 고정한다.
 
 ## arrange-ui
-- [ ] `RootView.connectEngine`과 `SoriSession`의 `engine.load`에 `store.bundleURL` 대신 `store.workingBundleURL`을 넘긴다.
+- [x] ✅ 94bf6f8 `RootView.connectEngine`과 `SoriSession`의 `engine.load`에 `store.bundleURL` 대신 `store.workingBundleURL`을 넘긴다.
   (앱이 `onChange`를 먼저 연결하므로 편집 후에는 맞지만, 첫 로드는 아직 `nil`이다. 저장 전 녹음이 번들로 옮겨지지 않는 원인.)
-- [ ] 리드가 병합 중 `SoriSession.splitAtPlayhead`를 고쳤다(296f85d): core-model이 `groupsByEvent = false`로 바꿔서
+- [x] ✅ 94bf6f8 (직접 undo 그룹 대신 `beginGesture`/`endGesture` 사용) 리드가 병합 중 `SoriSession.splitAtPlayhead`를 고쳤다(296f85d): core-model이 `groupsByEvent = false`로 바꿔서
   `endUndoGrouping()` 뒤 `setActionName`이 오류였다. 다른 곳에서 직접 undo 그룹을 열 때도 같은 순서를 지킨다.
-- [ ] core-model API로 교체: 트랙 순서 `moveTrack(id:to:)`/`moveTracks(fromOffsets:toOffset:)`, 다중 이동 `moveRegions(ids:by:)`,
+- [x] ✅ 94bf6f8, aa6c329 (다른 트랙으로의 다중 이동·⌥복사는 대응 API가 없어 `apply` 1회 유지) core-model API로 교체: 트랙 순서 `moveTrack(id:to:)`/`moveTracks(fromOffsets:toOffset:)`, 다중 이동 `moveRegions(ids:by:)`,
   복제 `duplicateRegions(ids:)`, 음소거 `setRegionMuted(ids:_:)`. 오디오 드래그 앤 드롭은 `importAudio(from:toTrack:at:)`로 구현.
-- [ ] editors-ui 요청: 메뉴 단축키(Delete 등)는 어레인지에 포커스가 있을 때만 동작하게(`focusedValue`).
-- [ ] 더블클릭 시 `DockView.openPianoRoll`(object: `UUID`)도 함께 보내면 앱의 `PianoRollBridge`를 지울 수 있다.
+- [x] ✅ 89d15a0 editors-ui 요청: 메뉴 단축키(Delete 등)는 어레인지에 포커스가 있을 때만 동작하게(`focusedValue`).
+- [x] ✅ 94bf6f8 (MIDI 리전만) 더블클릭 시 `DockView.openPianoRoll`(object: `UUID`)도 함께 보내면 앱의 `PianoRollBridge`를 지울 수 있다.
 
 ## editors-ui
 - [ ] `Inspector/EditorStyle.swift`의 지역 상수를 `Theme/` 토큰(`SoriColor`, `ThemePalette`, `TrackPalette`, `SoriFont` 등)으로 교체.
