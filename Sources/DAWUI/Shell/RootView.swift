@@ -1,0 +1,118 @@
+import DAWCore
+import SwiftUI
+
+/// Main window layout: transport bar / arrange / bottom dock / right inspector.
+///
+/// The dock and inspector are view slots filled by editors-ui:
+/// ```swift
+/// RootView(store: store, engine: engine) {
+///     DockView(store: store, engine: engine)
+/// } inspector: {
+///     InspectorView(store: store, engine: engine)
+/// }
+/// ```
+/// `ArrangeViewState` is placed in the environment (`@Environment(ArrangeViewState.self)`) so slot views can
+/// read `pianoRollRegionID`; region double-clicks also post `.soriOpenPianoRoll`.
+public struct RootView<DockContent: View, InspectorContent: View>: View {
+    let store: ProjectStore
+    let engine: any AudioEngineControlling
+    let dock: DockContent
+    let inspector: InspectorContent
+
+    @State private var ui = ArrangeViewState()
+
+    public init(store: ProjectStore, engine: any AudioEngineControlling,
+                @ViewBuilder dock: () -> DockContent,
+                @ViewBuilder inspector: () -> InspectorContent) {
+        self.store = store
+        self.engine = engine
+        self.dock = dock()
+        self.inspector = inspector()
+    }
+
+    private var session: SoriSession { SoriSession(store: store, engine: engine, ui: ui) }
+
+    public var body: some View {
+        let session = session
+        VStack(spacing: 0) {
+            TransportBar(session: session)
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    ArrangeView(store: store, engine: engine, ui: ui,
+                                onOpenRegion: { session.openRegion($0) },
+                                onSplit: { session.splitAtPlayhead() })
+                    if ui.isDockVisible {
+                        DockContainer(ui: ui, content: dock)
+                            .transition(.move(edge: .bottom))
+                    }
+                }
+                if ui.isInspectorVisible {
+                    InspectorContainer(content: inspector)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: ui.isDockVisible)
+            .animation(.easeOut(duration: 0.18), value: ui.isInspectorVisible)
+        }
+        .frame(minWidth: 900, minHeight: 540)
+        .background(SoriColor.background)
+        .background(EventMonitorView(onKeyDown: { session.handleKey($0) }))
+        .environment(ui)
+        .focusedSceneValue(\.soriSession, session)
+        .alert("작업을 완료할 수 없습니다", isPresented: Binding(
+            get: { ui.errorMessage != nil },
+            set: { if !$0 { ui.errorMessage = nil } }
+        )) {
+            Button("확인", role: .cancel) { ui.errorMessage = nil }
+        } message: {
+            Text(ui.errorMessage ?? "")
+        }
+        .overlay(alignment: .bottomLeading) { if ui.isBouncing { bouncingBadge } }
+        .onAppear(perform: connectEngine)
+        .onChange(of: ObjectIdentifier(store)) { _, _ in connectEngine() }
+    }
+
+    /// Feeds project changes to the engine unless the host app already did.
+    private func connectEngine() {
+        let engine = engine
+        if store.onChange == nil {
+            store.onChange = { [weak store] project in
+                engine.load(project: project, bundleURL: store?.bundleURL)
+            }
+        }
+        engine.load(project: store.project, bundleURL: store.bundleURL)
+    }
+
+    private var bouncingBadge: some View {
+        HStack(spacing: SoriSpacing.s) {
+            ProgressView().controlSize(.small)
+            Text("바운스 중…").font(SoriFont.body)
+        }
+        .padding(.horizontal, SoriSpacing.l)
+        .padding(.vertical, SoriSpacing.s)
+        .background(RoundedRectangle(cornerRadius: SoriRadius.large).fill(SoriColor.panel))
+        .overlay(RoundedRectangle(cornerRadius: SoriRadius.large).strokeBorder(SoriColor.divider))
+        .padding(SoriSpacing.l)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+public extension RootView where DockContent == DockPlaceholder, InspectorContent == InspectorPlaceholder {
+    /// Layout with placeholder dock/inspector (used until editors-ui views are injected).
+    init(store: ProjectStore, engine: any AudioEngineControlling) {
+        self.init(store: store, engine: engine) { DockPlaceholder() } inspector: { InspectorPlaceholder(store: store) }
+    }
+}
+
+// MARK: Focused session for menu commands
+
+struct SoriSessionKey: FocusedValueKey {
+    typealias Value = SoriSession
+}
+
+extension FocusedValues {
+    var soriSession: SoriSession? {
+        get { self[SoriSessionKey.self] }
+        set { self[SoriSessionKey.self] = newValue }
+    }
+}

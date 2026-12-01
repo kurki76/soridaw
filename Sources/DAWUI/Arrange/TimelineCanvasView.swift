@@ -1,0 +1,66 @@
+import DAWCore
+import SwiftUI
+
+/// Lanes, grid and regions in one `Canvas`, plus the pointer gesture that edits them.
+struct TimelineCanvasView: View {
+    let store: ProjectStore
+    let ui: ArrangeViewState
+    let interaction: TimelineInteraction
+    var onSplit: () -> Void = {}
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        // Read observable state here (not inside the Canvas closure) so SwiftUI tracks it.
+        let renderer = TimelineRenderer(
+            project: store.project,
+            geometry: TimelineGeometry(scale: ui.scale, lanes: LaneLayout(trackHeight: ui.trackHeight, trackCount: store.project.tracks.count)),
+            origin: CGPoint(x: ui.scrollX, y: ui.scrollY),
+            selection: store.selection,
+            preview: interaction.preview,
+            palette: ThemePalette(scheme))
+
+        Canvas(opaque: true) { ctx, size in
+            var c = ctx
+            renderer.draw(in: &c, size: size)
+        }
+        .contentShape(Rectangle())
+        .gesture(dragGesture)
+        .contextMenu { contextMenu }
+        .accessibilityElement()
+        .accessibilityLabel("타임라인")
+        .accessibilityValue("트랙 \(store.project.tracks.count)개, 선택한 리전 \(store.selection.regionIDs.count)개")
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { v in
+                interaction.changed(start: content(v.startLocation), current: content(v.location), store: store, ui: ui)
+            }
+            .onEnded { v in
+                interaction.ended(start: content(v.startLocation), current: content(v.location), store: store, ui: ui)
+            }
+    }
+
+    private func content(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: p.x + ui.scrollX, y: p.y + ui.scrollY)
+    }
+
+    @ViewBuilder private var contextMenu: some View {
+        let ids = store.selection.regionIDs
+        Button("재생헤드에서 자르기") { onSplit() }
+        Button("음소거 전환") {
+            store.apply("Mute Regions") { p in
+                for ti in p.tracks.indices {
+                    for ri in p.tracks[ti].regions.indices where ids.contains(p.tracks[ti].regions[ri].id) {
+                        p.tracks[ti].regions[ri].isMuted.toggle()
+                    }
+                }
+            }
+        }
+        .disabled(ids.isEmpty)
+        Divider()
+        Button("삭제", role: .destructive) { store.deleteRegions(ids: ids) }
+            .disabled(ids.isEmpty)
+    }
+}
