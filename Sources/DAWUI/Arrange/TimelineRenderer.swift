@@ -12,6 +12,9 @@ enum DragPreview: Equatable {
 /// Draws lanes, grid and regions for the visible window only. Cost scales with what is on screen,
 /// not with project size, so 64 tracks × 2,000 regions scroll smoothly.
 struct TimelineRenderer {
+    /// Level-of-detail thresholds (px): below these, labels / content miniatures are skipped.
+    static let minLabelWidth: CGFloat = 36
+    static let minContentWidth: CGFloat = 10
     let project: Project
     let geometry: TimelineGeometry
     /// Content-space origin of the viewport (scroll offsets).
@@ -130,7 +133,7 @@ struct TimelineRenderer {
         let body = CGRect(x: rect.minX, y: rect.minY + headerH, width: rect.width, height: rect.height - headerH)
         // Only draw content across the on-screen slice of the region.
         let visibleSlice = body.intersection(CGRect(x: 0, y: 0, width: size.width, height: size.height))
-        if !visibleSlice.isNull, visibleSlice.width > 0 {
+        if !visibleSlice.isNull, visibleSlice.width > 0, rect.width >= Self.minContentWidth {
             let ink = color.opacity(r.isMuted ? 0.35 : 0.9)
             switch r.content {
             case let .midi(notes):
@@ -139,7 +142,7 @@ struct TimelineRenderer {
                 drawWaveformPlaceholder(&inner, seed: r.id, body: body, visible: visibleSlice, ink: ink.opacity(0.7))
             }
         }
-        if showsHeader, rect.width > 14 {
+        if showsHeader, rect.width >= Self.minLabelWidth {
             let label = r.isMuted ? "\(r.name) (음소거)" : r.name
             let textX = max(rect.minX, 0) + 4
             inner.draw(Text(label).font(SoriFont.caption).foregroundColor(palette.text),
