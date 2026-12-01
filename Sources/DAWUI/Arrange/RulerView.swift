@@ -2,7 +2,8 @@ import AppKit
 import DAWCore
 import SwiftUI
 
-/// Bar ruler. Click to move the playhead; drag to set (and enable) the cycle range.
+/// Bar ruler. Click to move the playhead; drag to set (and enable) the cycle range; ⌥-drag sets the punch range,
+/// and the punch bar's ends or body can be dragged.
 struct RulerView: View {
     let store: ProjectStore
     let engine: any AudioEngineControlling
@@ -10,6 +11,8 @@ struct RulerView: View {
     var onActivate: () -> Void = {}
 
     @State private var draft: ClosedRange<Tick>?
+    @State private var punchDraft: PunchRange?
+    @State private var punchGrab: (zone: RulerPunch.Zone?, original: PunchRange)?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -20,7 +23,7 @@ struct RulerView: View {
         .gesture(gesture)
         .accessibilityElement()
         .accessibilityLabel("눈금자")
-        .accessibilityHint("클릭하면 재생헤드를 옮기고, 드래그하면 사이클 구간을 정합니다.")
+        .accessibilityHint("클릭하면 재생헤드를 옮기고, 드래그하면 사이클 구간, ⌥ 드래그하면 펀치 구간을 정합니다.")
         .accessibilityValue(MusicalPosition(tick: engine.transport.position, project: store.project).formatted)
     }
 
@@ -29,6 +32,7 @@ struct RulerView: View {
         let map = store.project.meterMap
         let scale = ui.scale
         let scrollX = ui.scrollX
+        let punch = punchDraft ?? ui.punch
         let cycle: (ClosedRange<Tick>, Bool)? = draft.map { ($0, true) }
             ?? (transport.cycleEnd > transport.cycleStart ? (transport.cycleStart...transport.cycleEnd, transport.isCycleEnabled) : nil)
 
@@ -58,6 +62,21 @@ struct RulerView: View {
                          with: .color(enabled ? palette.accent.opacity(0.85) : palette.secondaryText.opacity(0.35)))
             }
 
+            if punch.isValid {
+                let x0 = scale.x(punch.start) - scrollX
+                let x1 = scale.x(punch.end) - scrollX
+                let band = RulerPunch.band
+                let r = CGRect(x: x0, y: band.lowerBound, width: max(1, x1 - x0), height: band.upperBound - band.lowerBound)
+                let ink = palette.color(.punch)
+                if punch.isEnabled {
+                    ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(ink.opacity(0.75)))
+                } else {
+                    ctx.stroke(Path(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2),
+                               with: .color(ink.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                }
+                for x in [x0, x1] { ctx.fill(Path(CGRect(x: x - 1, y: band.lowerBound - 1, width: 2, height: r.height + 2)), with: .color(ink)) }
+            }
+
             let px = (scale.x(transport.position) - scrollX).rounded()
             if px >= -6, px <= size.width + 6 {
                 var head = Path()
@@ -75,10 +94,31 @@ struct RulerView: View {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
                 onActivate()
+                if punchGrab == nil {
+                    let isOption = NSEvent.modifierFlags.contains(.option)
+                    let zone = RulerPunch.zone(x: v.startLocation.x + ui.scrollX, y: v.startLocation.y, punch: ui.punch, scale: ui.scale)
+                    if isOption || zone != nil { punchGrab = (isOption ? nil : zone, ui.punch) }
+                }
                 guard abs(v.translation.width) >= 3 else { return }
+                let bypass = NSEvent.modifierFlags.contains(.command)
+                if let grab = punchGrab {
+                    if let zone = grab.zone {
+                        punchDraft = RulerPunch.dragged(grab.original, zone: zone, dx: v.translation.width, scale: ui.scale,
+                                                       project: store.project, snap: ui.snap, bypassSnap: bypass)
+                    } else {
+                        punchDraft = RulerPunch.range(from: v.startLocation.x + ui.scrollX, to: v.location.x + ui.scrollX,
+                                                      scale: ui.scale, project: store.project, snap: ui.snap, bypassSnap: bypass)
+                    }
+                    return
+                }
                 draft = cycleRange(v.startLocation.x, v.location.x)
             }
             .onEnded { v in
+                defer { punchGrab = nil; punchDraft = nil }
+                if punchGrab != nil, let punch = punchDraft {
+                    SoriSession(store: store, engine: engine, ui: ui).setPunch(punch)
+                    return
+                }
                 if let range = draft {
                     engine.setCycle(enabled: true, start: range.lowerBound, end: range.upperBound)
                 } else {
