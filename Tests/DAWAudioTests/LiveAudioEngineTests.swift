@@ -75,6 +75,35 @@ final class LiveAudioEngineTests: XCTestCase {
         XCTAssertEqual(engine.meter(for: UUID()), MeterLevel())
     }
 
+    func testBusMeterAndRoutingChanges() throws {
+        let engine = LiveAudioEngine()
+        let bus = Bus(name: "Group")
+        var track = Fixture.sineTrack()
+        track.outputBusID = bus.id
+        var project = Fixture.project([track])
+        project.buses = [bus]
+        engine.load(project: project, bundleURL: nil)
+        try requireRendering(engine)
+        engine.noteOn(trackID: track.id, pitch: 69, velocity: 127)
+        spin(0.3)
+        XCTAssertGreaterThan(engine.meter(for: bus.id).peakLeft, 0.05, "track output reaches the bus")
+        // Route back to the master and send pre-fader instead: the bus still hears it.
+        project.tracks[0].outputBusID = nil
+        project.tracks[0].sends = [Send(busID: bus.id, level: 1, isPreFader: true)]
+        engine.load(project: project, bundleURL: nil)
+        XCTAssertEqual(engine.graphForTesting.strips[track.id]?.sendStages.count, 1)
+        spin(0.3)
+        XCTAssertGreaterThan(engine.meter(for: bus.id).peakLeft, 0.05, "send reaches the bus")
+        XCTAssertGreaterThan(engine.meter(for: nil).peakLeft, 0.05)
+        project.buses = []
+        engine.load(project: project, bundleURL: nil)
+        XCTAssertTrue(engine.graphForTesting.buses.isEmpty)
+        XCTAssertEqual(engine.graphForTesting.strips[track.id]?.sendStages.count, 0, "sends to a deleted bus are dropped")
+        spin(0.2)
+        engine.noteOff(trackID: track.id, pitch: 69)
+        XCTAssertEqual(engine.meter(for: bus.id), MeterLevel())
+    }
+
     func testLiveAudioRegionPlaysAndReschedulesOnEdit() throws {
         let bundle = try Fixture.makeBundle()
         defer { try? FileManager.default.removeItem(at: bundle) }
@@ -113,8 +142,8 @@ final class LiveAudioEngineTests: XCTestCase {
         engine.load(project: project, bundleURL: nil)
         XCTAssertTrue(engine.graphForTesting.strips[track.id] === strip, "mix changes keep the strip")
         XCTAssertTrue(strip?.effects.first?.node === unit, "parameter changes keep the effect unit")
-        XCTAssertEqual(strip?.mixer.outputVolume ?? 0, 0.5, accuracy: 1e-6)
-        XCTAssertEqual(strip?.mixer.pan ?? 0, 0.3, accuracy: 1e-6)
+        XCTAssertEqual(strip?.fader.current.gain ?? 0, 0.5, accuracy: 1e-6)
+        XCTAssertEqual(strip?.fader.current.pan ?? 0, 0.3, accuracy: 1e-6)
         XCTAssertEqual((unit as? AVAudioUnitDelay)?.wetDryMix ?? 0, 90, accuracy: 1e-4)
 
         project.tracks[0].effects.append(EffectSlot(kind: .reverb))
@@ -123,7 +152,8 @@ final class LiveAudioEngineTests: XCTestCase {
 
         project.tracks[0].isMuted = true
         engine.load(project: project, bundleURL: nil)
-        XCTAssertEqual(strip?.mixer.outputVolume, 0)
+        XCTAssertEqual(strip?.fader.current.isMuted, true)
+        XCTAssertEqual(strip?.fader.current.gains(at: 0).left, 0)
 
         project.tracks = []
         engine.load(project: project, bundleURL: nil)

@@ -7,10 +7,14 @@ import DAWCore
 /// signal path (synth, players, effects, mixers).
 final class OfflineRenderer {
     static let maximumFrameCount: AVAudioFrameCount = 4096
+    /// Frames per render cycle: effect automation is applied once per cycle (≤ 256 frames).
+    static let cycleFrames: AVAudioFrameCount = 256
     static let maximumRetries = 100
 
     let engine = AVAudioEngine()
     let graph: EngineGraph
+    /// Frames per render cycle (tests may raise it up to `maximumFrameCount`).
+    var cycleFrames = OfflineRenderer.cycleFrames
 
     /// `inputRings` attaches live-input monitor nodes (tests only; bounces never monitor).
     init(project: Project, bundleURL: URL?, inputRings: SnapshotBox<InputRing>? = nil) throws {
@@ -53,7 +57,7 @@ final class OfflineRenderer {
         var remaining = total
         var retries = 0
         while remaining > 0 {
-            let frames = AVAudioFrameCount(min(Int64(Self.maximumFrameCount), remaining))
+            let frames = AVAudioFrameCount(min(Int64(min(cycleFrames, Self.maximumFrameCount)), remaining))
             let status: AVAudioEngineManualRenderingStatus
             do {
                 status = try engine.renderOffline(frames, to: block)

@@ -11,7 +11,7 @@ enum EffectMapping {
         .delay: ["time": 0.8, "feedback": 0.4, "mix": 0.3],
         .reverb: ["size": 0.5, "mix": 0.3],
         .distortion: ["drive": 0.3, "tone": 0.5, "mix": 1, "output": 0.8],
-        .chorus: ["rate": 0.4, "depth": 0.5, "mix": 0.5],
+        .chorus: ["rate": 0.4, "depth": 0.5, "mix": 0.5], // v3
         .limiter: ["ceiling": 0.9, "release": 0.3],
         .gate: ["threshold": 0.4, "attack": 0.3, "release": 0.4],
     ]
@@ -39,6 +39,86 @@ enum EffectMapping {
     static let driveRangeDB = (min: 0.0, max: 40.0)
     static let toneRangeHz = (min: 1_000.0, max: 12_000.0)
     static let outputRangeDB = (min: -24.0, max: 6.0)
+    // Chorus, limiter, gate (contract v3)
+    static let chorusRateRangeHz = (min: 0.05, max: 5.0)
+    static let limiterCeilingRangeDB = (min: -12.0, max: 0.0)
+    static let limiterReleaseRangeSeconds = (min: 0.01, max: 1.0)
+    static let gateThresholdRangeDB = (min: -80.0, max: 0.0)
+    static let gateAttackRangeSeconds = (min: 0.0001, max: 0.05)
+    static let gateReleaseRangeSeconds = (min: 0.01, max: 2.0)
+
+    /// Parameters that can be automated, per kind, in the order used by `native(_:key:_:)`.
+    /// For the in-process kinds this is also the kernel's parameter order.
+    /// (Reverb `size` switches factory presets, which is not real-time safe: not automatable.)
+    static let automatableKeys: [EffectKind: [String]] = [
+        .eq: ["lowGain", "midGain", "midFreq", "highGain"],
+        .compressor: ["threshold", "ratio", "attack", "release", "makeup"],
+        .delay: ["time", "feedback", "mix"],
+        .reverb: ["mix"],
+        .distortion: ["drive", "tone", "mix", "output"],
+        .chorus: ["rate", "depth", "mix"],
+        .limiter: ["ceiling", "release"],
+        .gate: ["threshold", "attack", "release"],
+    ]
+
+    /// Kinds rendered by in-process kernels (`KernelAudioUnit`).
+    static func kernelKind(_ kind: EffectKind) -> KernelAudioUnit.Kind? {
+        switch kind {
+        case .distortion: .distortion
+        case .chorus: .chorus
+        case .limiter: .limiter
+        case .gate: .gate
+        default: nil
+        }
+    }
+
+    /// Native value (the unit's own scale) of the `key`-th automatable parameter for a
+    /// normalised value. Pure and allocation free (used on the render thread).
+    static func native(_ kind: EffectKind, key: Int, _ t: Double) -> Double {
+        switch (kind, key) {
+        case (.eq, 2): logLerp(t, eqMidFrequencyRange)
+        case (.eq, _): Double(eqGain(t))
+        case (.compressor, 0): lerp(t, thresholdRangeDB)
+        case (.compressor, 1): headRoom(forRatio: compressorRatio(t))
+        case (.compressor, 2): logLerp(t, attackRangeSeconds)
+        case (.compressor, 3): logLerp(t, releaseRangeSeconds)
+        case (.compressor, _): t * makeupMaxDB
+        case (.delay, 0): logLerp(t, delayTimeRangeSeconds)
+        case (.delay, 1): t * delayMaxFeedbackPercent
+        case (.delay, _): t * 100
+        case (.reverb, _): t * 100
+        case (.distortion, 0): decibelsToGain(lerp(t, driveRangeDB))
+        case (.distortion, 1): logLerp(t, toneRangeHz)
+        case (.distortion, 2): t
+        case (.distortion, _): decibelsToGain(lerp(t, outputRangeDB))
+        case (.chorus, 0): logLerp(t, chorusRateRangeHz)
+        case (.chorus, _): t
+        case (.limiter, 0): decibelsToGain(lerp(t, limiterCeilingRangeDB))
+        case (.limiter, _): logLerp(t, limiterReleaseRangeSeconds)
+        case (.gate, 0): decibelsToGain(lerp(t, gateThresholdRangeDB))
+        case (.gate, 1): logLerp(t, gateAttackRangeSeconds)
+        case (.gate, _): logLerp(t, gateReleaseRangeSeconds)
+        }
+    }
+
+    /// Audio unit parameter (global scope) behind the `key`-th automatable parameter of an Apple unit.
+    static func audioUnitParameter(_ kind: EffectKind, key: Int) -> AudioUnitParameterID? {
+        switch kind {
+        case .eq:
+            let band = AudioUnitParameterID([0, 1, 1, 2][key])
+            return key == 2 ? AudioUnitParameterID(kAUNBandEQParam_Frequency) + band
+                : AudioUnitParameterID(kAUNBandEQParam_Gain) + band
+        case .compressor:
+            return [kDynamicsProcessorParam_Threshold, kDynamicsProcessorParam_HeadRoom, kDynamicsProcessorParam_AttackTime,
+                    kDynamicsProcessorParam_ReleaseTime, kDynamicsProcessorParam_OverallGain].map(AudioUnitParameterID.init)[key]
+        case .delay:
+            return [kDelayParam_DelayTime, kDelayParam_Feedback, kDelayParam_WetDryMix].map(AudioUnitParameterID.init)[key]
+        case .reverb:
+            return AudioUnitParameterID(kReverb2Param_DryWetMix)
+        default:
+            return nil
+        }
+    }
 
     static func value(_ name: String, in slot: EffectSlot) -> Double {
         let raw = slot.parameters[name] ?? defaults[slot.kind]?[name] ?? 0.5
@@ -105,62 +185,57 @@ final class EffectUnit {
             node = AVAudioUnitDelay()
         case .reverb:
             node = AVAudioUnitReverb()
-        case .distortion:
-            node = DistortionAudioUnit.makeNode()
-        case .chorus, .limiter, .gate:
-            // TODO(M3, audio-engine): real units per docs/ARCHITECTURE.md. Lead stub: bypassed 1-band EQ (pass-through).
-            let passThrough = AVAudioUnitEQ(numberOfBands: 1)
-            passThrough.bands[0].bypass = true
-            node = passThrough
+        case .distortion, .chorus, .limiter, .gate:
+            node = KernelAudioUnit.makeNode(EffectMapping.kernelKind(slot.kind)!)
         }
         apply(slot)
     }
 
-    /// Applies bypass and parameters in place (safe while running).
-    func apply(_ slot: EffectSlot) {
+    /// The in-process kernel's parameters (distortion, chorus, limiter, gate).
+    var kernelParameters: AtomicDoubleArray? { (KernelAudioUnit.kernel(of: node) as? ParameterizedKernel)?.parameters }
+
+    /// Applies bypass and parameters in place (safe while running). Keys in `automated` are
+    /// left to the render thread's automation.
+    func apply(_ slot: EffectSlot, automated: Set<String> = []) {
         (node as? AVAudioUnitEffect)?.bypass = slot.isBypassed
         let v = { (name: String) in EffectMapping.value(name, in: slot) }
+        if let parameters = kernelParameters {
+            for (index, key) in (EffectMapping.automatableKeys[kind] ?? []).enumerated() where !automated.contains(key) {
+                parameters[index] = EffectMapping.native(kind, key: index, v(key))
+            }
+            return
+        }
+        let keep = { (key: String) in !automated.contains(key) }
         switch node {
-        case _ where [.chorus, .limiter, .gate].contains(kind):
-            break // TODO(M3, audio-engine): lead stub
-        case _ where kind == .distortion:
-            (node.auAudioUnit as? DistortionAudioUnit)?.settings.apply(
-                driveDB: EffectMapping.lerp(v("drive"), EffectMapping.driveRangeDB),
-                toneHz: EffectMapping.logLerp(v("tone"), EffectMapping.toneRangeHz),
-                mix: v("mix"),
-                outputDB: EffectMapping.lerp(v("output"), EffectMapping.outputRangeDB))
         case let eq as AVAudioUnitEQ:
-            eq.bands[0].gain = EffectMapping.eqGain(v("lowGain"))
-            eq.bands[1].gain = EffectMapping.eqGain(v("midGain"))
-            eq.bands[1].frequency = Float(EffectMapping.logLerp(v("midFreq"), EffectMapping.eqMidFrequencyRange))
-            eq.bands[2].gain = EffectMapping.eqGain(v("highGain"))
+            if keep("lowGain") { eq.bands[0].gain = EffectMapping.eqGain(v("lowGain")) }
+            if keep("midGain") { eq.bands[1].gain = EffectMapping.eqGain(v("midGain")) }
+            if keep("midFreq") { eq.bands[1].frequency = Float(EffectMapping.logLerp(v("midFreq"), EffectMapping.eqMidFrequencyRange)) }
+            if keep("highGain") { eq.bands[2].gain = EffectMapping.eqGain(v("highGain")) }
         case let delay as AVAudioUnitDelay:
-            delay.delayTime = EffectMapping.logLerp(v("time"), EffectMapping.delayTimeRangeSeconds)
-            delay.feedback = Float(v("feedback") * EffectMapping.delayMaxFeedbackPercent)
-            delay.wetDryMix = Float(v("mix") * 100)
+            if keep("time") { delay.delayTime = EffectMapping.logLerp(v("time"), EffectMapping.delayTimeRangeSeconds) }
+            if keep("feedback") { delay.feedback = Float(v("feedback") * EffectMapping.delayMaxFeedbackPercent) }
+            if keep("mix") { delay.wetDryMix = Float(v("mix") * 100) }
         case let reverb as AVAudioUnitReverb:
             let preset = EffectMapping.reverbPreset(size: v("size"))
             if preset != appliedReverbPreset {
                 reverb.loadFactoryPreset(preset)
                 appliedReverbPreset = preset
+                // Loading a preset resets the mix.
+                reverb.wetDryMix = Float(v("mix") * 100)
             }
-            reverb.wetDryMix = Float(v("mix") * 100)
+            if keep("mix") { reverb.wetDryMix = Float(v("mix") * 100) }
         default:
-            applyDynamics(v)
+            applyDynamics(v, keep: keep)
         }
     }
 
-    private func applyDynamics(_ v: (String) -> Double) {
+    private func applyDynamics(_ v: (String) -> Double, keep: (String) -> Bool) {
         guard let tree = node.auAudioUnit.parameterTree else { return }
-        let settings: [(AudioUnitParameterID, Double)] = [
-            (AudioUnitParameterID(kDynamicsProcessorParam_Threshold), EffectMapping.lerp(v("threshold"), EffectMapping.thresholdRangeDB)),
-            (AudioUnitParameterID(kDynamicsProcessorParam_HeadRoom), EffectMapping.headRoom(forRatio: EffectMapping.compressorRatio(v("ratio")))),
-            (AudioUnitParameterID(kDynamicsProcessorParam_AttackTime), EffectMapping.logLerp(v("attack"), EffectMapping.attackRangeSeconds)),
-            (AudioUnitParameterID(kDynamicsProcessorParam_ReleaseTime), EffectMapping.logLerp(v("release"), EffectMapping.releaseRangeSeconds)),
-            (AudioUnitParameterID(kDynamicsProcessorParam_OverallGain), v("makeup") * EffectMapping.makeupMaxDB),
-        ]
-        for (id, value) in settings {
-            guard let parameter = tree.parameter(withAddress: AUParameterAddress(id)) else { continue }
+        for (index, key) in (EffectMapping.automatableKeys[.compressor] ?? []).enumerated() where keep(key) {
+            guard let id = EffectMapping.audioUnitParameter(.compressor, key: index),
+                  let parameter = tree.parameter(withAddress: AUParameterAddress(id)) else { continue }
+            let value = EffectMapping.native(.compressor, key: index, v(key))
             parameter.value = AUValue(min(max(Float(value), parameter.minValue), parameter.maxValue))
         }
     }
@@ -168,5 +243,13 @@ final class EffectUnit {
     /// Value of a dynamics-processor parameter (for tests and diagnostics).
     func dynamicsParameter(_ id: AudioUnitParameterID) -> Float? {
         node.auAudioUnit.parameterTree?.parameter(withAddress: AUParameterAddress(id))?.value
+    }
+
+    /// Valid range of an Apple unit parameter (main thread), used to clamp automation.
+    func parameterRange(_ id: AudioUnitParameterID) -> (min: Float, max: Float) {
+        if let parameter = node.auAudioUnit.parameterTree?.parameter(withAddress: AUParameterAddress(id)) {
+            return (parameter.minValue, parameter.maxValue)
+        }
+        return (-.greatestFiniteMagnitude, .greatestFiniteMagnitude)
     }
 }

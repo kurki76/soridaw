@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import DAWCore
 
 /// `AudioEngineControlling` on top of AVAudioEngine.
@@ -15,6 +16,8 @@ public final class LiveAudioEngine: AudioEngineControlling {
     static let refillInterval: TimeInterval = 0.25
     /// Longest the main thread waits for the first render after (re)starting the engine.
     static let renderWaitSeconds = 0.25
+    /// Requested I/O buffer: effect automation is applied once per render cycle.
+    static let ioBufferFrames: UInt32 = 256
 
     let engine = AVAudioEngine()
     private(set) var graph: EngineGraph
@@ -180,6 +183,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
 
     public func meter(for trackID: UUID?) -> MeterLevel {
         guard let trackID else { return graph.masterMeter.level }
+        if let bus = graph.buses[trackID] { return bus.meter.level }
         guard let strip = graph.strips[trackID] else { return MeterLevel() }
         if strip.kind == .audio, strip.track.isRecordArmed { return inputMeter(for: strip.track) }
         return strip.meter.level
@@ -269,11 +273,23 @@ public final class LiveAudioEngine: AudioEngineControlling {
     private func startEngineIfNeeded() {
         guard !engine.isRunning else { return }
         graph.clock.renderedUpTo.store(-1)
+        requestIOBufferSize()
         do {
             try engine.start()
         } catch {
             report(.renderFailed("Audio engine failed to start: \(error.localizedDescription)"))
         }
+    }
+
+    /// Asks the output device for 256-frame render cycles (best effort; the device may refuse).
+    private func requestIOBufferSize() {
+        guard let unit = engine.outputNode.audioUnit else { return }
+        var frames = Self.ioBufferFrames
+        var current: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        let status = AudioUnitGetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &current, &size)
+        guard status != noErr || current > frames else { return }
+        AudioUnitSetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames, size)
     }
 
     private func handleConfigurationChange() {
