@@ -31,6 +31,17 @@ extension Region {
         } else if compSegments.contains(where: { $0.start < 0 || $0.start + $0.length > length }) {
             r.compSegments = ProjectStore.normalizedComp(compSegments, length: length)
         }
+        return r.mutedIfOnlyCompGap(from: old)
+    }
+
+    /// Comp-gap rule: a region with takes plays silence where no comp segment covers it, but a
+    /// region with no segments at all plays `content` (contract). So when a split or trim leaves a
+    /// piece of a comped region with no segments (it lay entirely in a gap), the piece is muted
+    /// instead; its takes are kept so it can be re-comped (and unmuted) later.
+    func mutedIfOnlyCompGap(from old: Region) -> Region {
+        guard !takes.isEmpty, compSegments.isEmpty, !old.compSegments.isEmpty else { return self }
+        var r = self
+        r.isMuted = true
         return r
     }
 }

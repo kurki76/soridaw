@@ -1,5 +1,19 @@
 # core-model 상태
 
+## M3 후속 (lead-m3-followups) — 완료
+브랜치 `zzigee/core-model` · `swift build` / 전체 `swift test` 통과 (DAWCoreTests 249개, 신규 15개). 계약 파일은 수정하지 않음.
+- `setAutomationMode(busID:_:)` "Automation Mode" — 실행 취소 1단계, 같은 값·없는 버스는 단계 없음(계약 v3.1 `Bus.automationMode`).
+- `beginAutomationWrite(owner:laneID:mode: nil)`의 기본 모드가 이제 버스 모드도 따른다(latch면 latch, 아니면 touch).
+  마스터는 계약에 모드가 없으므로 `.read`로 취급 → touch.
+- **컴프 빈 구간 규칙**: 테이크와 컴프 세그먼트가 있던 리전을 자르기(분할·트림·겹침 정리·크기 조정)한 결과 세그먼트가 하나도
+  남지 않으면(조각이 빈 구간에만 걸침) 그 조각을 **음소거(`isMuted = true`)**하고 테이크는 유지한다. 삭제하지 않는 이유: 테이크
+  데이터를 잃지 않고 다시 컴프할 수 있게. 다시 컴프해도 음소거는 자동으로 풀리지 않는다(사용자가 직접 해제).
+  세그먼트가 처음부터 없던 리전(테이크 없음 등)이나 활성 테이크 조각은 영향 없음. (`Region.mutedIfOnlyCompGap(from:)`)
+- **열기 시 라우팅 정리**: `ProjectStore.open`이 없는 버스로 가는 센드(그리고 그 센드의 sendLevel 레인)를 지우고, 없는 버스로
+  출력하는 트랙을 마스터로 되돌린다. 실행 취소 단계 없음. 맞는 진단 속성이 없어 개수는 보고하지 않는다.
+  (`ProjectStore.repairingBusRouting(_:)`)
+- editors-ui/arrange-ui: `EditorFocus.busAutomationModes`를 `bus.automationMode` / `setAutomationMode(busID:_:)`로 교체 가능.
+
 ## M3 (믹스·편곡 확장) — 완료
 브랜치 `zzigee/core-model` · `swift build` / 전체 `swift test` 통과 (DAWCoreTests 234개, 신규 78개). 계약 파일은 수정하지 않음.
 모든 편집은 실행 취소 1단계, 값이 그대로면 단계 없음(`onChange`도 없음).
@@ -72,9 +86,9 @@
 - 엔진: 오디오 리전 길이는 템포 변경 후 초 길이와 맞지만, `fadeIn/OutSeconds`·`offsetSeconds`는 초 단위 그대로다.
 
 ### M3 알려진 문제
-- 컴프 세그먼트가 모두 사라지는 조각(빈 구간만 남도록 자른 경우)은 세그먼트가 비어 `content`를 재생한다(계약상 "빈 배열 = content").
+- ~~컴프 빈 구간만 남은 조각이 `content`를 재생~~ → M3 후속에서 음소거로 해결.
 - 템포 변경을 별도 단계로 여러 번 하면 단계마다 최대 0.5틱 반올림 오차가 쌓일 수 있다(제스처 안에서는 없음).
-- 열기 시 라우팅 무결성(없는 버스를 가리키는 센드/출력)은 검사하지 않는다 — 편집 API로는 만들어지지 않음.
+- ~~열기 시 라우팅 무결성 미검사~~ → M3 후속에서 해결.
 
 ## M2 (녹음·편집 기본기) — 완료
 브랜치 `zzigee/core-model` · `swift build` / `swift test` 통과 (DAWCoreTests 156개, 신규 49개). 계약 파일은 수정하지 않음.
