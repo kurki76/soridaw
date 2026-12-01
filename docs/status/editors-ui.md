@@ -3,6 +3,49 @@
 브랜치 `zzigee/editors-ui`. `swift build` / `swift test` 통과. 소유 경로(`Sources/DAWUI/PianoRoll|Mixer|Inspector`) 밖의 코드는 수정하지 않았다.
 문서는 `docs/requests/`(요청)와 이 파일만 추가했다.
 
+## M3 (믹스·편곡 확장) — 완료
+`swift build` / 전체 `swift test` 통과 (DAWUITests swift-testing 89개, editors 신규 23개; DAWCoreTests 234개 그대로).
+소유 경로 밖은 수정하지 않았다. 공개 API·시그니처 변화 없음(`MixerView`, `InspectorView`, `PianoRollView` 그대로) — 리드 연결 작업 없음.
+
+### 믹서
+- 버스 스트립(`BusStripView`): 볼륨 페이더·팬·뮤트·이펙트 슬롯·미터(`meter(for: busID)`, 엔진 병합 전에는 0), 들어오는 트랙 목록,
+  "→ 마스터" 표시, 오토메이션 모드. 이름 클릭 = 인스펙터에 버스 표시, 더블클릭/컨텍스트 메뉴 = 이름 변경(`renameBus`),
+  컨텍스트 메뉴 = 삭제(`removeBus`). 트랙 스트립 뒤 "+ 버스" 열 = `addBus()` 후 그 버스 선택.
+- 트랙 스트립: 센드 행(PRE/PST 토글 `setSend(preFader:)`, 버스 이름, 레벨 노브 `setSend(level:)` — 드래그 1단계, ⌥ 미세, 더블클릭 0 dB),
+  센드 추가 메뉴(아직 안 보내는 버스만, `addSend`), 컨텍스트 메뉴로 보낼 버스 변경(`setSendBus`)·삭제(`removeSend`).
+  출력 메뉴(마스터/버스, `setTrackOutput`), 오토메이션 모드 메뉴(`setAutomationMode`; 끔/읽기/터치/래치, 쓰기 모드는 빨간 글자).
+- 오토메이션 쓰기(`AutomationWriter`): 모드가 터치/래치이고 **재생 중**일 때 페이더·팬 드래그가 `addAutomationLane` →
+  `beginAutomationWrite` → `writeAutomation(값, 재생 위치)`를 하고 컨트롤 값도 함께 바꾼다. 바깥 제스처 "Write Automation" 하나라
+  레인 생성까지 실행 취소 1단계. 터치는 놓으면 `endAutomationWrite()`. 래치는 놓은 뒤에도 열어 두고 50 ms마다 확인해 재생이 멈추면
+  `endAutomationWrite(at: 마지막 재생 위치)`; 다른 드래그를 시작해도 먼저 닫는다. 정지 중이거나 읽기/끔이면 기존처럼 일반 편집.
+- 이펙트 슬롯 삭제는 `removeTrackEffect`/`removeBusEffect`(레인 정리 포함). `EffectSlotsView`는 트랙/버스 공용(`effects`, `onRemove`).
+- 스트립 최소 높이 470pt — 도크가 낮으면 믹서가 세로 스크롤. 마스터 페이더는 트랙 페이더 높이에 맞춘다.
+
+### 인스펙터
+- 버스 인스펙터(`BusInspectorView`): 이름, 볼륨/팬/뮤트 요약, 오토메이션 모드, 입력(센드·출력으로 들어오는 트랙), 이펙트 편집.
+  선택 규칙: 버스 선택은 UI 상태(`EditorFocus.busID`)이고 스토어의 트랙/리전 선택을 비운다. 트랙/리전이 선택되면 그쪽이 우선.
+- 이펙트 편집 섹션을 트랙/버스 공용(`EffectEditorSection`)으로 분리, 슬롯 아이콘 표시.
+- chorus/limiter/gate 행 검토: 키·범위·곡선·기본값이 계약 v3 표와 일치(테스트). SF Symbol `water.waves`·`rectangle.compress.vertical`·
+  `door.left.hand.closed`는 모두 존재(`NSImage(systemSymbolName:)` 테스트, 모든 EffectKind와 모드 아이콘 포함) — 교체 없음.
+  라벨: 리미터 "최대 레벨 (실링)", 게이트 "열림 레벨 (스레숄드)". **버그 수정**: Hz 표시가 `%.0f`라 코러스 속도(0.05–5 Hz)가
+  "0 Hz"/"1 Hz"로 보였음 → 10 Hz 미만은 소수 둘째 자리.
+
+### 피아노롤
+- 아래 레인 왼쪽 메뉴로 세기 ↔ 컨트롤러 전환: 프리셋 CC1 모듈레이션·CC7 볼륨·CC10 팬·CC11 익스프레션·CC64 서스테인·피치벤드·채널 프레셔,
+  "다른 CC" 0–127, 리전에서 쓰인 종류는 점 표시(프리셋 밖이면 목록에 추가).
+- 컨트롤러 레인(`ControllerLaneView`): 계단(hold) 선 + 기준선(벤드는 가운데). 끌기 = 1/64음(60틱) 간격으로 보간된 선 그리기
+  (빠른 드래그도 빈틈 없음), ⌥-끌기 = 구간 지우기, VoiceOver "이 컨트롤러 모두 지우기". 값은 MIDI 단계로 양자화(CC 1/127, 벤드 1/8192).
+  드래그 중엔 지역 미리보기, 놓을 때 `setControllers(_:inRegion:kind:)` 한 번(그 종류만 교체, 실행 취소 1단계).
+
+### M3 알려진 문제 / 미완료
+- **버스 오토메이션 모드가 저장되지 않음**: 계약 v3의 `Bus`에 `automationMode`가 없어 세션 UI 상태로 둔다(`EditorFocus.busAutomationModes`).
+  쓰기는 `beginAutomationWrite(mode:)`로 정상 동작. 요청: `docs/requests/editors-ui-bus-automation-mode.md`.
+- 래치 패스가 열려 있는 동안(놓은 뒤~재생 정지) 다른 편집도 같은 "Write Automation" 실행 취소 단계에 묶인다(스토어 제스처가 하나뿐).
+- 쓰기 중 페이더는 정적 값(`volume`/`pan`)을 표시한다. 읽기 모드 재생 중 오토메이션 값을 따라 움직이지는 않는다(엔진 값 조회 API 없음).
+- 센드 레벨·이펙트 파라미터 드래그는 오토메이션을 쓰지 않는다(지시서 범위는 페이더·팬). 마스터 스트립 오토메이션 모드 없음(계약에 필드 없음).
+- 컨트롤러 레인은 세기 레인과 번갈아 표시(도크 높이 260pt에서 두 레인을 쌓으면 그리드가 너무 작아짐).
+- 시각 확인: 앱 실행·창 캡처는 했으나 UI 스크립팅 권한이 없어 믹서/버스 화면은 직접 띄워 보지 못했다(빌드·논리 테스트로만 확인).
+
 ## 완료
 
 ### 1. 피아노롤 — `PianoRollView(store:engine:regionID:)`
