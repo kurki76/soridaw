@@ -19,7 +19,7 @@ enum AudioDrop {
     ///   - bypassSnap: ⌘ held — place at the exact pointer position.
     static func target(at point: CGPoint, in project: Project, scale: TimelineScale, lanes: LaneLayout,
                        snap: SnapGrid, bypassSnap: Bool = false) -> Target {
-        let tick = max(0, snap.snap(max(0, scale.tick(point.x)), project.timeSignature, bypass: bypassSnap))
+        let tick = snap.snap(scale.tick(point.x), in: project, bypass: bypassSnap)
         guard let ti = lanes.trackIndex(atY: point.y), project.tracks.indices.contains(ti) else {
             return Target(trackIndex: nil, newTrackIndex: project.tracks.count, tick: tick)
         }

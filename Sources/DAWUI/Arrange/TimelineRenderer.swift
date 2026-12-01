@@ -58,20 +58,18 @@ struct TimelineRenderer {
     }
 
     private func drawGrid(_ ctx: inout GraphicsContext, size: CGSize, from: Tick, to: Tick) {
-        let ts = project.timeSignature
-        let step = geometry.scale.gridStep(ts, minSpacing: 12)
-        let bar = MusicalGrid.barTicks(ts)
-        let beat = MusicalGrid.beatTicks(ts)
         let laneBottom = min(size.height, geometry.lanes.contentHeight - origin.y)
         guard laneBottom > 0 else { return }
 
         var bars = Path(), beats = Path(), subs = Path()
-        var t = (from / step) * step
-        while t <= to {
-            let x = (geometry.scale.x(t) - origin.x).rounded() + 0.5
-            let line = CGRect(x: x - 0.5, y: 0, width: 1, height: laneBottom)
-            if t % bar == 0 { bars.addRect(line) } else if t % beat == 0 { beats.addRect(line) } else { subs.addRect(line) }
-            t += step
+        for line in GridLines.lines(project.meterMap, scale: geometry.scale, from: from, to: to, minSpacing: 12) {
+            let x = (geometry.scale.x(line.tick) - origin.x).rounded() + 0.5
+            let rect = CGRect(x: x - 0.5, y: 0, width: 1, height: laneBottom)
+            switch line.kind {
+            case .bar: bars.addRect(rect)
+            case .beat: beats.addRect(rect)
+            case .sub: subs.addRect(rect)
+            }
         }
         ctx.fill(subs, with: .color(palette.color(.gridSub)))
         ctx.fill(beats, with: .color(palette.color(.gridBeat)))

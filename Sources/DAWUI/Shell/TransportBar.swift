@@ -71,7 +71,7 @@ private struct TransportCluster: View {
         let text = countingIn ? "카운트인"
             : ui.showsClockTime
             ? TimeFormat.clock(seconds: project.seconds(at: transport.position))
-            : MusicalPosition(tick: transport.position, timeSignature: project.timeSignature).formatted
+            : MusicalPosition(tick: transport.position, project: project).formatted
         let caption = countingIn ? "\(project.countInBars)마디 후 녹음" : (ui.showsClockTime ? "분:초" : "마디.박.틱")
         return Button { ui.showsClockTime.toggle() } label: {
             VStack(spacing: 0) {

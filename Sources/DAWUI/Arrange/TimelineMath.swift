@@ -31,6 +31,12 @@ public struct MusicalPosition: Equatable, Sendable {
         self.tick = Int(t % beat)
     }
 
+    /// Position following the project's time-signature changes (`Project.meterMap`).
+    public init(tick: Tick, project: Project) {
+        let p = project.position(at: max(0, tick))
+        bar = p.bar; beat = p.beat; self.tick = Int(p.tick)
+    }
+
     /// "12.3.480"
     public var formatted: String {
         String(format: "%d.%d.%03d", bar, beat, tick)
@@ -96,6 +102,75 @@ public enum SnapGrid: String, CaseIterable, Identifiable, Sendable {
         guard let step = step(ts), step > 0 else { return tick }
         let q = (Double(tick) / Double(step)).rounded(.down)
         return Tick(q) * step
+    }
+
+    /// Bar-relative snapping that follows time-signature changes: grid lines restart at every bar line
+    /// (`MeterMap`), so a 1/4 grid in 7/8 still lands on the next bar. `bypass` (⌘ held) disables it.
+    public func snap(_ tick: Tick, _ map: MeterMap, bypass: Bool = false, mode: SnapMode = .nearest) -> Tick {
+        guard !bypass else { return tick }
+        switch self {
+        case .off: return tick
+        case .bar: return map.snapToBar(tick, mode: mode)
+        case .beat: return map.snapToBeat(tick, mode: mode)
+        case .eighth: return map.snap(tick, grid: .eighth, mode: mode)
+        case .sixteenth: return map.snap(tick, grid: .sixteenth, mode: mode)
+        case .thirtySecond: return map.snap(tick, grid: .thirtySecond, mode: mode)
+        }
+    }
+
+    /// Snaps a non-negative timeline position for `project` (meter-aware); never returns a negative tick.
+    public func snap(_ tick: Tick, in project: Project, bypass: Bool = false, mode: SnapMode = .nearest) -> Tick {
+        max(0, snap(max(0, tick), project.meterMap, bypass: bypass, mode: mode))
+    }
+}
+
+/// Grid lines across a tick range, following `Project.meterMap`. Shared by the ruler and the timeline grid.
+public enum GridLines {
+    public enum Kind: Equatable, Sendable { case bar, beat, sub }
+
+    public struct Line: Equatable, Sendable {
+        public var tick: Tick
+        public var kind: Kind
+        /// 0-based bar index the line belongs to.
+        public var barIndex: Int
+    }
+
+    /// Lines between `from` and `to` (inclusive) at least `minSpacing` px apart for `scale`.
+    /// Each bar uses its own signature; far out, only every 2ⁿ-th bar line is kept.
+    public static func lines(_ map: MeterMap, scale: TimelineScale, from: Tick, to: Tick,
+                             minSpacing: CGFloat) -> [Line] {
+        guard to >= from else { return [] }
+        var out: [Line] = []
+        for bar in map.bars(in: max(0, from)..<(to + 1)) {
+            let sig = bar.signature
+            let barLength = sig.ticksPerBar
+            let step = scale.gridStep(sig, minSpacing: minSpacing)
+            if step >= barLength {
+                let every = max(1, Int(step / max(barLength, 1)))
+                if bar.index % every == 0, bar.startTick >= from { out.append(Line(tick: bar.startTick, kind: .bar, barIndex: bar.index)) }
+                continue
+            }
+            let beat = sig.ticksPerBeat
+            var t = bar.startTick
+            while t < bar.endTick {
+                if t >= from, t <= to {
+                    let offset = t - bar.startTick
+                    let kind: Kind = offset == 0 ? .bar : (offset % beat == 0 ? .beat : .sub)
+                    out.append(Line(tick: t, kind: kind, barIndex: bar.index))
+                }
+                t += step
+            }
+        }
+        return out
+    }
+
+    /// Label every n-th bar so numbers are at least `minWidth` px apart (n is a power of two),
+    /// measured on the shortest bar of the map.
+    public static func labelEvery(_ map: MeterMap, scale: TimelineScale, minWidth: CGFloat = 40) -> Int {
+        let shortest = map.segments.map(\.signature.ticksPerBar).min() ?? ticksPerQuarter * 4
+        var n = 1
+        while scale.width(shortest * Tick(n)) < minWidth, n < 1 << 20 { n *= 2 }
+        return n
     }
 }
 

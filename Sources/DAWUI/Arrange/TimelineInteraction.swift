@@ -79,12 +79,12 @@ final class TimelineInteraction {
 
     private func update(dx: CGFloat, dy: CGFloat, start: CGPoint, current: CGPoint, store: ProjectStore, ui: ArrangeViewState) {
         let project = store.project
-        let ts = project.timeSignature
+        let map = project.meterMap
         let bypassSnap = NSEvent.modifierFlags.contains(.command)
 
         switch session {
         case let .move(_, anchorStart, ids, _):
-            let snapped = ui.snap.snap(anchorStart + ui.scale.tick(dx), ts, bypass: bypassSnap)
+            let snapped = ui.snap.snap(anchorStart + ui.scale.tick(dx), map, bypass: bypassSnap)
             let deltaTracks = Int((dy / max(ui.trackHeight, 1)).rounded())
             let placements = RegionEdits.placements(in: project, ids: ids, deltaTicks: snapped - anchorStart, deltaTracks: deltaTracks)
             preview = .move(placements: placements, copy: NSEvent.modifierFlags.contains(.option))
@@ -92,10 +92,10 @@ final class TimelineInteraction {
         case let .resize(id, edge, s, l):
             let minLen = Self.minimumRegionLength
             if edge == .leftEdge {
-                let newStart = min(max(0, ui.snap.snap(s + ui.scale.tick(dx), ts, bypass: bypassSnap)), s + l - minLen)
+                let newStart = min(max(0, ui.snap.snap(s + ui.scale.tick(dx), map, bypass: bypassSnap)), s + l - minLen)
                 preview = .resize(id: id, start: newStart, length: s + l - newStart)
             } else {
-                let newEnd = max(ui.snap.snap(s + l + ui.scale.tick(dx), ts, bypass: bypassSnap), s + minLen)
+                let newEnd = max(ui.snap.snap(s + l + ui.scale.tick(dx), map, bypass: bypassSnap), s + minLen)
                 preview = .resize(id: id, start: s, length: newEnd - s)
             }
 
@@ -155,10 +155,8 @@ final class TimelineInteraction {
             if edge == .rightEdge {
                 store.resizeRegion(id: id, start: s, length: newLength)
             } else {
-                let project = store.project
-                store.mutateRegion(id: id, actionName: "Resize Region") { r in
-                    RegionEdits.moveLeftEdge(&r, to: newStart, seconds: project.seconds(at:))
-                }
+                // Content stays anchored; notes, controllers, takes and comp segments follow (core-model).
+                store.trimRegion(id: id, start: newStart, end: s + l)
             }
 
         case let (.fade(id, _, fades), .fade(_, fadeIn, fadeOut)):
@@ -215,10 +213,8 @@ final class TimelineInteraction {
         guard store.project.tracks.indices.contains(trackIndex) else { return }
         let track = store.project.tracks[trackIndex]
         guard track.kind == .instrument else { return }
-        let ts = store.project.timeSignature
-        let bar = MusicalGrid.barTicks(ts)
-        let start = SnapGrid.bar.floor(max(0, ui.scale.tick(x)), ts)
-        let region = Region(name: track.name, start: start, length: bar, content: .midi(notes: []))
+        let bar = store.project.meterMap.bar(at: max(0, ui.scale.tick(x)))
+        let region = Region(name: track.name, start: bar.startTick, length: bar.signature.ticksPerBar, content: .midi(notes: []))
         store.addRegion(region, toTrack: track.id)
         store.selection.regionIDs = [region.id]
     }

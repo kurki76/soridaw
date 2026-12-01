@@ -26,6 +26,12 @@ enum MarkerLane {
                             timeSignature: TimeSignature, bypassSnap: Bool = false) -> Tick {
         max(0, snap.snap(max(0, original + scale.tick(dx)), timeSignature, bypass: bypassSnap))
     }
+
+    /// Meter-aware variant (follows `Project.meterMap`).
+    static func draggedTick(from original: Tick, dx: CGFloat, scale: TimelineScale, snap: SnapGrid,
+                            project: Project, bypassSnap: Bool = false) -> Tick {
+        snap.snap(original + scale.tick(dx), in: project, bypass: bypassSnap)
+    }
 }
 
 /// Marker lane under the ruler: click selects and moves the playhead, drag moves, double-click renames
@@ -101,7 +107,7 @@ struct MarkerLaneView: View {
                 }
                 guard let p = pressed, let id = p.id, abs(v.translation.width) >= Self.dragThreshold || drag != nil else { return }
                 drag = (id, MarkerLane.draggedTick(from: p.origin, dx: v.translation.width, scale: ui.scale, snap: ui.snap,
-                                                   timeSignature: store.project.timeSignature,
+                                                   project: store.project,
                                                    bypassSnap: NSEvent.modifierFlags.contains(.command)))
             }
             .onEnded { v in
@@ -124,7 +130,7 @@ struct MarkerLaneView: View {
         } else {
             ui.selectedMarkerID = nil
             if isDouble {
-                let tick = max(0, ui.snap.snap(ui.scale.tick(x + ui.scrollX), store.project.timeSignature))
+                let tick = ui.snap.snap(ui.scale.tick(x + ui.scrollX), in: store.project)
                 ui.selectedMarkerID = store.addMarker(name: "", at: tick)
             }
         }
