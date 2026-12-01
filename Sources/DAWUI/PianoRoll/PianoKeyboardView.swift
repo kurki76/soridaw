@@ -35,6 +35,11 @@ struct PianoKeyboardView: View {
                     pressed = nil
                 }
         )
+        .onDisappear {
+            // Never leave a note hanging if the dock switches mid-press.
+            if let held = pressed { onNoteOff(held) }
+            pressed = nil
+        }
         .accessibilityElement()
         .accessibilityLabel("건반")
         .accessibilityHint("누르면 음을 미리 듣습니다")

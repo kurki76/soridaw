@@ -444,3 +444,25 @@ struct PianoRollScrollTests {
         #expect(layout.originY(centering: 60, viewportHeight: 200) == layout.y(pitch: 60) + 5 - 100)
     }
 }
+
+@Suite("Review regressions")
+struct ReviewRegressionTests {
+    @Test("pressing an off-grid note without moving does not snap it")
+    func clickDoesNotSnap() {
+        let offGrid = MIDINote(pitch: 60, start: 130, length: 100)
+        for resize in [false, true] {
+            var s = NoteDragSession(notes: [offGrid], selection: [], at: GridPoint(tick: 150, pitch: 60), hit: offGrid,
+                                    onResizeEdge: resize, additive: false, tool: .pointer, newNote: nil)
+            s.update(to: GridPoint(tick: 150, pitch: 60), grid: 240)
+            #expect(s.changedNotes == nil)
+            #expect(s.isClick)
+        }
+    }
+
+    @Test("snapUp rounds toward the next grid line")
+    func snapUp() {
+        #expect(NoteEditing.snapUp(1, grid: 240) == 240)
+        #expect(NoteEditing.snapUp(240, grid: 240) == 240)
+        #expect(NoteEditing.snapUp(241, grid: nil) == 241)
+    }
+}

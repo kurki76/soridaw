@@ -19,17 +19,19 @@ private struct ScrollWheelModifier: ViewModifier {
     private static let lineScale: CGFloat = 12
 
     func body(content: Content) -> some View {
-        content
+        // Refresh every render so the monitor never calls a stale closure (e.g. after a region switch).
+        monitor.handler = handler
+        return content
             .onHover { isHovering = $0 }
             .onAppear {
-                monitor.start { event in
+                monitor.start { [monitor] event in
                     guard isHovering else { return false }
                     let scale = event.hasPreciseScrollingDeltas ? 1 : Self.lineScale
                     var dx = event.scrollingDeltaX * scale
                     var dy = event.scrollingDeltaY * scale
                     // Plain mouse wheels scroll horizontally with ⇧.
                     if event.modifierFlags.contains(.shift), dx == 0 { swap(&dx, &dy) }
-                    handler(ScrollWheelDelta(dx: dx, dy: dy, isZoom: event.modifierFlags.contains(.command)))
+                    monitor.handler?(ScrollWheelDelta(dx: dx, dy: dy, isZoom: event.modifierFlags.contains(.command)))
                     return true
                 }
             }
@@ -40,6 +42,7 @@ private struct ScrollWheelModifier: ViewModifier {
 @MainActor
 private final class WheelMonitor {
     private var token: Any?
+    var handler: ((ScrollWheelDelta) -> Void)?
 
     func start(_ handle: @escaping @MainActor (NSEvent) -> Bool) {
         stop()

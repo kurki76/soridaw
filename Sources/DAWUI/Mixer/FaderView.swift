@@ -8,8 +8,8 @@ struct FaderView: View {
     let label: String
     let onCommit: (Double) -> Void
 
-    @State private var dragStart: Double?
-    @State private var dragPosition: Double?
+    /// Live position while dragging; resets automatically if the gesture is cancelled.
+    @GestureState private var dragPosition: Double?
 
     private static let thumbHeight: CGFloat = 22
     private static let scaleWidth: CGFloat = 22
@@ -47,18 +47,19 @@ struct FaderView: View {
 
     private func drag(travel: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 1)
-            .onChanged { value in
-                let start = dragStart ?? MixerMath.faderPosition(forGain: gain)
-                if dragStart == nil { dragStart = start }
-                let factor = NSEvent.modifierFlags.contains(.option) ? Self.fineFactor : 1
-                let delta = -Double(value.translation.height / travel) * factor
-                dragPosition = min(1, max(0, start + delta))
+            .updating($dragPosition) { value, state, _ in
+                state = position(after: value, travel: travel)
             }
-            .onEnded { _ in
-                if let p = dragPosition { onCommit(MixerMath.gain(forFaderPosition: p)) }
-                dragStart = nil
-                dragPosition = nil
+            .onEnded { value in
+                onCommit(MixerMath.gain(forFaderPosition: position(after: value, travel: travel)))
             }
+    }
+
+    /// The store value does not change during a drag (commit on release), so it is the drag origin.
+    private func position(after value: DragGesture.Value, travel: CGFloat) -> Double {
+        let factor = NSEvent.modifierFlags.contains(.option) ? Self.fineFactor : 1
+        let delta = -Double(value.translation.height / travel) * factor
+        return min(1, max(0, MixerMath.faderPosition(forGain: gain) + delta))
     }
 
     private func scale(height: CGFloat, travel: CGFloat) -> some View {
@@ -101,11 +102,14 @@ struct PanControl: View {
     let label: String
     let onCommit: (Double) -> Void
 
-    @State private var dragValue: Double?
-    @State private var dragStart: Double?
+    @GestureState private var dragValue: Double?
 
     private static let width: CGFloat = 64
     private var value: Double { dragValue ?? pan }
+
+    private func panValue(after v: DragGesture.Value) -> Double {
+        min(1, max(-1, pan + Double(v.translation.width / (Self.width / 2))))
+    }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -129,16 +133,8 @@ struct PanControl: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 1)
-                .onChanged { v in
-                    let start = dragStart ?? pan
-                    if dragStart == nil { dragStart = start }
-                    dragValue = min(1, max(-1, start + Double(v.translation.width / (Self.width / 2))))
-                }
-                .onEnded { _ in
-                    if let v = dragValue { onCommit((v * 100).rounded() / 100) }
-                    dragValue = nil
-                    dragStart = nil
-                }
+                .updating($dragValue) { v, state, _ in state = panValue(after: v) }
+                .onEnded { v in onCommit((panValue(after: v) * 100).rounded() / 100) }
         )
         .onTapGesture(count: 2) { onCommit(0) }
         .accessibilityElement(children: .ignore)

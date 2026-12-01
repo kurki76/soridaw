@@ -57,6 +57,13 @@ enum NoteEditing {
         return Tick(q) * grid
     }
 
+    /// Rounds up to the grid line at or after the tick.
+    static func snapUp(_ tick: Tick, grid: Tick?) -> Tick {
+        guard let grid, grid > 0 else { return tick }
+        let q = (Double(tick) / Double(grid)).rounded(.up)
+        return Tick(q) * grid
+    }
+
     static func clampPitch(_ pitch: Int) -> UInt8 { UInt8(min(max(pitch, minPitch), maxPitch)) }
     static func clampVelocity(_ velocity: Int) -> UInt8 { UInt8(min(max(velocity, 1), 127)) }
 

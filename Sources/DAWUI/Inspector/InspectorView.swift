@@ -20,13 +20,18 @@ public struct InspectorView: View {
         return selectedRegions.first.flatMap { store.track(id: $0.trackID) }
     }
 
+    /// Selected regions on the shown track, so track and region sections never disagree.
+    private func regions(on track: Track) -> [(trackID: UUID, region: Region)] {
+        selectedRegions.filter { $0.trackID == track.id }
+    }
+
     public var body: some View {
         Group {
             if let track {
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {
                         trackSection(track)
-                        regionSection
+                        regionSection(regions(on: track))
                         if let patch = track.synth { synthSection(track, patch: patch) }
                         effectsSection(track)
                     }
@@ -60,16 +65,17 @@ public struct InspectorView: View {
                 store.updateTrack(id: track.id, actionName: "Rename Track") { $0.name = name }
                 return true
             }
+            .id(track.id) // a half-typed name must never be committed to another track
         }
     }
 
     // MARK: Region
 
     @ViewBuilder
-    private var regionSection: some View {
-        let regions = selectedRegions
+    private func regionSection(_ regions: [(trackID: UUID, region: Region)]) -> some View {
         if regions.count == 1, let selected = regions.first {
             regionEditor(selected.region, trackID: selected.trackID)
+                .id(selected.region.id) // half-typed fields never commit to another region
         } else if regions.count > 1 {
             InspectorSection(title: "리전") {
                 Text("리전 \(regions.count)개 선택됨")

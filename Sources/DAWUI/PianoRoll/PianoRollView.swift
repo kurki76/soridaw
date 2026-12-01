@@ -15,6 +15,7 @@ public struct PianoRollView: View {
     @State private var scrollOrigin: CGPoint = .zero
     @State private var viewport: CGSize = .zero
     @State private var pinchBase: PianoRollLayout?
+    @State private var auditions: [UInt8: Task<Void, Never>] = [:]
     @FocusState private var isFocused: Bool
 
     private static let auditionDuration: Duration = .milliseconds(180)
@@ -92,11 +93,13 @@ public struct PianoRollView: View {
                 }
                 .onEnded { _ in pinchBase = nil }
         )
-        .onChange(of: layout.keyHeight) { _, _ in scrollOrigin = clamped(scrollOrigin, c) }
+        .onChange(of: layout) { _, _ in scrollOrigin = clamped(scrollOrigin, c) }
+        .onChange(of: contentSize(c)) { _, _ in scrollOrigin = clamped(scrollOrigin, c) }
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
         .onKeyPress(phases: .down) { handleKey($0, c) }
+        .onDisappear { stopAuditions(trackID: c.track.id) }
         .onDeleteCommand { actions(c).delete() }
         .onCopyCommand { actions(c).copy(); return [] }
         .onCutCommand { actions(c).cut(); return [] }
@@ -111,6 +114,8 @@ public struct PianoRollView: View {
                              visibleRect: CGRect(origin: scrollOrigin, size: geo.size),
                              onCommit: commit, onAudition: { audition($0, trackID: c.track.id) },
                              onFocus: { isFocused = true })
+                    .id(regionID) // drop in-flight gesture / double-click state on region switch
+                    .accessibilityActions { gridAccessibilityActions(c) }
                 playhead(regionStart: c.region.start, height: geo.size.height)
             }
             .clipped()
@@ -121,6 +126,29 @@ public struct PianoRollView: View {
             }
             .onChange(of: regionID) { _, _ in scrollToNotes(context ?? c) }
         }
+    }
+
+    /// VoiceOver equivalents of the pointer edits, acting on the current selection.
+    @ViewBuilder
+    private func gridAccessibilityActions(_ c: Context) -> some View {
+        let selected = selection.intersection(Set(c.notes.map(\.id)))
+        Button("모든 노트 선택") { actions(c).selectAll() }
+        Button("선택 노트 반음 올리기") { commit(NoteEditing.move(c.notes, ids: selected, byTicks: 0, bySemitones: 1)) }
+        Button("선택 노트 반음 내리기") { commit(NoteEditing.move(c.notes, ids: selected, byTicks: 0, bySemitones: -1)) }
+        Button("선택 노트 세기 높이기") { nudgeVelocity(c, ids: selected, by: 10) }
+        Button("선택 노트 세기 낮추기") { nudgeVelocity(c, ids: selected, by: -10) }
+        Button("선택 노트 양자화") { actions(c).quantize() }
+        Button("선택 노트 삭제") { actions(c).delete() }
+    }
+
+    private func nudgeVelocity(_ c: Context, ids: Set<UUID>, by delta: Int) {
+        let changed = c.notes.map { note -> MIDINote in
+            guard ids.contains(note.id) else { return note }
+            var n = note
+            n.velocity = NoteEditing.clampVelocity(Int(note.velocity) + delta)
+            return n
+        }
+        commit(changed)
     }
 
     private func contentSize(_ c: Context) -> CGSize {
@@ -178,18 +206,39 @@ public struct PianoRollView: View {
         store.setNotes(notes, inRegion: regionID)
     }
 
+    /// Plays a short preview. A re-audition of the same pitch ends the previous one first,
+    /// so a pending noteOff never cuts the new note short.
     private func audition(_ note: MIDINote, trackID: UUID) {
         let engine = engine
-        engine.noteOn(trackID: trackID, pitch: note.pitch, velocity: note.velocity)
-        Task { @MainActor in
-            try? await Task.sleep(for: Self.auditionDuration)
-            engine.noteOff(trackID: trackID, pitch: note.pitch)
+        let pitch = note.pitch
+        if let pending = auditions.removeValue(forKey: pitch) {
+            pending.cancel()
+            engine.noteOff(trackID: trackID, pitch: pitch)
         }
+        engine.noteOn(trackID: trackID, pitch: pitch, velocity: note.velocity)
+        auditions[pitch] = Task { @MainActor in
+            try? await Task.sleep(for: Self.auditionDuration)
+            guard !Task.isCancelled else { return }
+            engine.noteOff(trackID: trackID, pitch: pitch)
+            auditions[pitch] = nil
+        }
+    }
+
+    private func stopAuditions(trackID: UUID) {
+        for (pitch, task) in auditions {
+            task.cancel()
+            engine.noteOff(trackID: trackID, pitch: pitch)
+        }
+        auditions = [:]
     }
 
     private func actions(_ c: Context) -> PianoRollActions {
         let selected = selection.intersection(Set(c.notes.map(\.id)))
-        let copy = { NoteClipboard.notes = c.notes.filter { selected.contains($0.id) } }
+        let copy = {
+            // Copy with nothing selected keeps the existing clipboard.
+            guard !selected.isEmpty else { return }
+            NoteClipboard.notes = c.notes.filter { selected.contains($0.id) }
+        }
         let delete = {
             guard !selected.isEmpty else { return }
             commit(NoteEditing.delete(c.notes, ids: selected))
@@ -222,7 +271,8 @@ public struct PianoRollView: View {
         let selected = c.notes.filter { selection.contains($0.id) }
         guard let first = selected.map(\.start).min(),
               let end = selected.map({ $0.start + $0.length }).max() else { return }
-        let copies = NoteEditing.paste(selected, at: first + NoteEditing.snap(end - first, grid: grid.ticks))
+        let span = NoteEditing.snapUp(end - first, grid: grid.ticks)
+        let copies = NoteEditing.paste(selected, at: first + max(span, grid.ticks ?? 1))
         commit(c.notes + copies)
         selection = Set(copies.map(\.id))
     }

@@ -21,7 +21,10 @@ struct NoteGridView: View {
 
     @State private var session: NoteDragSession?
     @State private var marquee: (start: CGPoint, end: CGPoint)?
-    @State private var lastClick: (time: Date, point: GridPoint)?
+    @State private var lastClick: (time: Date, location: CGPoint)?
+    @State private var pressLocation: CGPoint = .zero
+    /// Max pointer travel (pt) between the two clicks of a double-click.
+    private static let doubleClickSlop: CGFloat = 4
     /// Set when a double-click consumed the gesture; the rest of the drag is ignored.
     @State private var isConsumed = false
     @State private var priorSelection: Set<UUID> = []
@@ -82,9 +85,12 @@ struct NoteGridView: View {
         onFocus()
         let point = gridPoint(location)
         let hit = NoteEditing.hit(notes, tick: point.tick, pitch: point.pitch)
+        pressLocation = location
 
-        if let last = lastClick, Date().timeIntervalSince(last.time) < NSEvent.doubleClickInterval,
-           last.point == point {
+        // The pencil creates on single click, so double-click handling is pointer-tool only.
+        if tool == .pointer, let last = lastClick,
+           Date().timeIntervalSince(last.time) < NSEvent.doubleClickInterval,
+           hypot(last.location.x - location.x, last.location.y - location.y) <= Self.doubleClickSlop {
             lastClick = nil
             isConsumed = true
             handleDoubleClick(at: point, hit: hit)
@@ -93,8 +99,8 @@ struct NoteGridView: View {
 
         let onEdge = hit.map { note in
             let r = layout.rect(for: note)
-            return r.width > PianoRollLayout.resizeHandleWidth * 2
-                && location.x >= r.maxX - PianoRollLayout.resizeHandleWidth
+            // Handle shrinks on short notes so they stay movable as well as resizable.
+            return location.x >= r.maxX - min(PianoRollLayout.resizeHandleWidth, r.width / 3)
         } ?? false
         let step = grid.ticks ?? ticksPerQuarter / 4
         let template = MIDINote(pitch: UInt8(point.pitch), velocity: 100,
@@ -132,7 +138,7 @@ struct NoteGridView: View {
             isConsumed = false
         }
         guard !isConsumed, let finished = session else { return }
-        lastClick = finished.isClick ? (Date(), finished.origin) : nil
+        lastClick = finished.isClick ? (Date(), pressLocation) : nil
         if let changed = finished.changedNotes { onCommit(changed) }
         var final = finished.selection
         // ⇧-click on a note that was already selected toggles it off.

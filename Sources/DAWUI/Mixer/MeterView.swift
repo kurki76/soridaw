@@ -43,6 +43,7 @@ struct PolledMeter: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(label) 미터")
             .accessibilityValue(meterDescription(level))
+            .accessibilityAddTraits(.updatesFrequently)
         }
     }
 

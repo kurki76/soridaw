@@ -74,6 +74,9 @@ struct NoteDragSession {
     mutating func update(to point: GridPoint, grid: Tick?) {
         current = point
         let rawDT = point.tick - origin.tick
+        // A press without movement must not snap off-grid notes into place.
+        if point == origin, case .move = mode { notes = original; return }
+        if point == origin, case .resize = mode { notes = original; return }
         switch mode {
         case let .move(anchor):
             let snappedStart = NoteEditing.snap(anchor.start + rawDT, grid: grid)
