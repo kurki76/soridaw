@@ -103,7 +103,8 @@
 보간은 `AutomationLane.value(at:)` 하나로 통일(계약 파일에 구현).
 
 템포 맵: `Project.seconds(at:)`, `tick(at:)`, `tempo(at:)`가 `tempoChanges`를 따른다(계약 파일에 구현, `ContractV3Tests`).
-오디오 리전은 초 길이를 유지한다 — 템포가 바뀌면 core-model이 틱 길이를 다시 계산한다.
+템포가 바뀌면 오디오 리전은 **시작 틱을 유지**하고 초 길이가 같도록 틱 길이만 다시 계산한다(MIDI와 박자 정렬 유지).
+MIDI 리전·오토메이션·마커는 틱을 유지한다.
 
 엔진(`EngineContract.swift`):
 - `TransportState.isPunchEnabled/punchStart/punchEnd`, `setPunch(enabled:start:end:)` — 펀치 구간 밖은 녹음하지 않는다.
