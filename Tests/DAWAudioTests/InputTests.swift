@@ -36,6 +36,19 @@ final class InputChannelTests: XCTestCase {
     }
 }
 
+final class InputDeviceOrderTests: XCTestCase {
+    func testSystemDefaultInputIsListedFirst() {
+        let devices = ["a", "b", "c"].map { AudioInputDevice(id: $0, name: $0, channelCount: 2) }
+        XCTAssertEqual(AudioDeviceCatalog.defaultFirst(devices, defaultUID: "c").map(\.id), ["c", "a", "b"])
+        XCTAssertEqual(AudioDeviceCatalog.defaultFirst(devices, defaultUID: nil).map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(AudioDeviceCatalog.defaultFirst(devices, defaultUID: "gone").map(\.id), ["a", "b", "c"])
+        if let defaultID = AudioDeviceCatalog.defaultInputDeviceID(), let uid = AudioDeviceCatalog.uid(of: defaultID),
+           AudioDeviceCatalog.inputChannelCount(of: defaultID) > 0 {
+            XCTAssertEqual(AudioDeviceCatalog.inputDevices().first?.id, uid, "live catalog puts the default first")
+        }
+    }
+}
+
 final class InputRingTests: XCTestCase {
     func testWriteWrapsAndTracksPeaks() {
         let ring = InputRing(channelCount: 2, sampleRate: 48_000, minimumCapacity: 1_000)

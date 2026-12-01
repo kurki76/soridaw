@@ -9,13 +9,24 @@ enum AudioDeviceCatalog {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    /// Every device with at least one input channel, in HAL order.
+    /// Every device with at least one input channel. The system default input comes first
+    /// (the UI shows `inputDevices.first` as the default while `selectedInputDeviceID` is nil),
+    /// the rest keep HAL order.
     static func inputDevices() -> [AudioInputDevice] {
-        allDeviceIDs().compactMap { id in
+        let devices = allDeviceIDs().compactMap { id -> AudioInputDevice? in
             let channels = inputChannelCount(of: id)
             guard channels > 0, let uid = uid(of: id) else { return nil }
             return AudioInputDevice(id: uid, name: name(of: id) ?? uid, channelCount: channels)
         }
+        return defaultFirst(devices, defaultUID: defaultInputDeviceID().flatMap(uid(of:)))
+    }
+
+    /// Moves the device with `defaultUID` to the front, keeping the others in order.
+    static func defaultFirst(_ devices: [AudioInputDevice], defaultUID: String?) -> [AudioInputDevice] {
+        guard let defaultUID, let index = devices.firstIndex(where: { $0.id == defaultUID }) else { return devices }
+        var ordered = devices
+        ordered.insert(ordered.remove(at: index), at: 0)
+        return ordered
     }
 
     static func allDeviceIDs() -> [AudioDeviceID] {
