@@ -104,6 +104,27 @@ extension EffectParameterSpec {
                 .init(key: "mix", label: "믹스", unit: .percent, range: 0...1, curve: .linear, defaultValue: 1),
                 .init(key: "output", label: "출력", unit: .decibels, range: -24...6, curve: .linear, defaultValue: 0.8),
             ]
+        case .chorus:
+            // Lead: rows from the ARCHITECTURE.md contract v3 table. TODO(M3, editors-ui): review labels/UI.
+            return [
+                .init(key: "rate", label: "속도", unit: .hertz, range: 0.05...5, curve: .logarithmic, defaultValue: 0.4),
+                .init(key: "depth", label: "깊이", unit: .percent, range: 0...1, curve: .linear, defaultValue: 0.5),
+                .init(key: "mix", label: "믹스", unit: .percent, range: 0...1, curve: .linear, defaultValue: 0.5),
+            ]
+        case .limiter:
+            return [
+                .init(key: "ceiling", label: "최대 레벨", unit: .decibels, range: -12...0, curve: .linear, defaultValue: 0.9),
+                .init(key: "release", label: "릴리스", unit: .milliseconds, range: 10...1000, curve: .logarithmic,
+                      defaultValue: 0.3),
+            ]
+        case .gate:
+            return [
+                .init(key: "threshold", label: "스레숄드", unit: .decibels, range: -80...0, curve: .linear, defaultValue: 0.4),
+                .init(key: "attack", label: "어택", unit: .milliseconds, range: 0.1...50, curve: .logarithmic,
+                      defaultValue: 0.3),
+                .init(key: "release", label: "릴리스", unit: .milliseconds, range: 10...2000, curve: .logarithmic,
+                      defaultValue: 0.4),
+            ]
         }
     }
 
@@ -128,6 +149,9 @@ extension EffectKind {
         case .delay: return "딜레이"
         case .reverb: return "리버브"
         case .distortion: return "디스토션"
+        case .chorus: return "코러스"
+        case .limiter: return "리미터"
+        case .gate: return "게이트"
         }
     }
 
@@ -138,6 +162,9 @@ extension EffectKind {
         case .delay: return "repeat"
         case .reverb: return "dot.radiowaves.left.and.right"
         case .distortion: return "flame"
+        case .chorus: return "water.waves"
+        case .limiter: return "rectangle.compress.vertical"
+        case .gate: return "door.left.hand.closed"
         }
     }
 }

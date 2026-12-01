@@ -17,3 +17,8 @@
 - [x] `docs/ROADMAP.md`(기능 격차·마일스톤), 워크스페이스별 M2 지시서.
 - [x] 각 브랜치 병합 → `EngineContract.swift` 임시 기본 구현 삭제 → 완료 기준 시나리오(`M2ScenarioTests`).
 - [x] `InspectorView(store:engine:)` 앱 연결.
+
+## M3 (리드)
+- [x] 계약 v3(Models, EngineContract, 템포 맵 구현) + 컴파일 유지 임시 구현(`TODO(M3, …)`), `ContractV3Tests`.
+- [ ] 앱 MIDI 입력에서 CC·피치벤드·프레셔를 `controlChange`로 전달.
+- [ ] 단계 1(core-model, audio-engine) 병합 → 단계 2(arrange-ui, editors-ui) → 임시 구현 삭제 → M3 완료 시나리오 테스트.

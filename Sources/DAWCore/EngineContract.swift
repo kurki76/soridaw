@@ -1,6 +1,6 @@
 import Foundation
 
-// FROZEN CONTRACT v2 — the only surface DAWUI may use to reach audio.
+// FROZEN CONTRACT v3 — the only surface DAWUI may use to reach audio.
 // DAWAudio implements it; DAWUI and tests may use `SilentEngine` as a stand-in.
 
 public struct TransportState: Equatable, Sendable {
@@ -13,10 +13,15 @@ public struct TransportState: Equatable, Sendable {
     public var isMetronomeOn: Bool
     /// v2: true while the count-in plays before recording; `position` stays at the record start.
     public var isCountingIn: Bool
+    /// v3: when enabled, recording only captures between `punchStart` and `punchEnd`.
+    public var isPunchEnabled: Bool
+    public var punchStart: Tick
+    public var punchEnd: Tick
     public init() {
         isPlaying = false; isRecording = false; position = 0
         isCycleEnabled = false; cycleStart = 0; cycleEnd = ticksPerQuarter * 16
         isMetronomeOn = false; isCountingIn = false
+        isPunchEnabled = false; punchStart = 0; punchEnd = ticksPerQuarter * 16
     }
 }
 
@@ -33,6 +38,22 @@ public enum EngineError: Error, Sendable {
     case noArmedTrack
     /// v2: the selected input device disappeared or cannot be opened.
     case inputDeviceUnavailable(String)
+}
+
+/// v3: file format for bounces and stems (Apple encoders only).
+public enum ExportFormat: Hashable, Sendable {
+    case wav(bitDepth: Int)        // 16, 24 or 32 (float)
+    case aiff(bitDepth: Int)       // 16 or 24
+    case caf                       // 32-bit float
+    case m4a(kilobitsPerSecond: Int) // AAC, e.g. 256
+    public var fileExtension: String {
+        switch self {
+        case .wav: "wav"
+        case .aiff: "aiff"
+        case .caf: "caf"
+        case .m4a: "m4a"
+        }
+    }
 }
 
 /// v2: an audio input device.
@@ -104,6 +125,37 @@ public protocol AudioEngineControlling: AnyObject {
     func waveformPeaks(file: String) async -> WaveformPeaks?
     /// Duration of any audio file the engine can decode (for importing formats DAWCore cannot parse).
     func audioFileDuration(at url: URL) throws -> Double
+
+    // MARK: v3
+
+    /// Punch recording range (see `TransportState.isPunchEnabled`).
+    func setPunch(enabled: Bool, start: Tick, end: Tick)
+    /// Live MIDI controller input (MIDI device, on-screen controls). Recorded into
+    /// `Region.midiControllers` like notes when the track is recording.
+    func controlChange(trackID: UUID, kind: MIDIControlEvent.Kind, value: Double)
+    /// Offline bounce in the given format; `normalize` scales the peak to -0.3 dBFS.
+    func bounce(to url: URL, from start: Tick, to end: Tick, format: ExportFormat, normalize: Bool) async throws
+    /// One file per track (`<folder>/<track name>.<ext>`), each with the track's own strip and sends' buses muted.
+    /// Returns the written file URLs keyed by track id.
+    func bounceStems(to folder: URL, trackIDs: [UUID], from start: Tick, to end: Tick,
+                     format: ExportFormat) async throws -> [UUID: URL]
+}
+
+/// Temporary v3 defaults so every conformer still compiles while audio-engine implements them.
+/// TODO(M3, audio-engine): implement in `LiveAudioEngine`; lead deletes this extension afterwards.
+public extension AudioEngineControlling {
+    func setPunch(enabled: Bool, start: Tick, end: Tick) {}
+    func controlChange(trackID: UUID, kind: MIDIControlEvent.Kind, value: Double) {}
+    func bounce(to url: URL, from start: Tick, to end: Tick, format: ExportFormat, normalize: Bool) async throws {
+        guard case .wav(24) = format, !normalize else {
+            throw EngineError.renderFailed("Export format not implemented yet")
+        }
+        try await bounce(to: url, from: start, to: end)
+    }
+    func bounceStems(to folder: URL, trackIDs: [UUID], from start: Tick, to end: Tick,
+                     format: ExportFormat) async throws -> [UUID: URL] {
+        throw EngineError.renderFailed("Stem export not implemented yet")
+    }
 }
 
 /// No-op engine for previews and tests.

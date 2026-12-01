@@ -11,6 +11,9 @@ enum EffectMapping {
         .delay: ["time": 0.8, "feedback": 0.4, "mix": 0.3],
         .reverb: ["size": 0.5, "mix": 0.3],
         .distortion: ["drive": 0.3, "tone": 0.5, "mix": 1, "output": 0.8],
+        .chorus: ["rate": 0.4, "depth": 0.5, "mix": 0.5],
+        .limiter: ["ceiling": 0.9, "release": 0.3],
+        .gate: ["threshold": 0.4, "attack": 0.3, "release": 0.4],
     ]
 
     // EQ
@@ -104,6 +107,11 @@ final class EffectUnit {
             node = AVAudioUnitReverb()
         case .distortion:
             node = DistortionAudioUnit.makeNode()
+        case .chorus, .limiter, .gate:
+            // TODO(M3, audio-engine): real units per docs/ARCHITECTURE.md. Lead stub: bypassed 1-band EQ (pass-through).
+            let passThrough = AVAudioUnitEQ(numberOfBands: 1)
+            passThrough.bands[0].bypass = true
+            node = passThrough
         }
         apply(slot)
     }
@@ -113,6 +121,8 @@ final class EffectUnit {
         (node as? AVAudioUnitEffect)?.bypass = slot.isBypassed
         let v = { (name: String) in EffectMapping.value(name, in: slot) }
         switch node {
+        case _ where [.chorus, .limiter, .gate].contains(kind):
+            break // TODO(M3, audio-engine): lead stub
         case _ where kind == .distortion:
             (node.auAudioUnit as? DistortionAudioUnit)?.settings.apply(
                 driveDB: EffectMapping.lerp(v("drive"), EffectMapping.driveRangeDB),

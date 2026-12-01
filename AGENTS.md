@@ -6,7 +6,7 @@
 ## 워크스페이스와 소유 범위
 | 워크스페이스 | 소유 경로 | 지시서 |
 |---|---|---|
-| main (리드) | `Package.swift`, `Sources/SoriDAW/`, `Tests/SoriDAWTests/`, `Tests/DAWCoreTests/ContractV2Tests.swift`, `README.md`, `docs/`, CI | `docs/agents/lead.md` |
+| main (리드) | `Package.swift`, `Sources/SoriDAW/`, `Tests/SoriDAWTests/`, `Tests/DAWCoreTests/ContractV*Tests.swift`, `README.md`, `docs/`, CI | `docs/agents/lead.md` |
 | core-model | `Sources/DAWCore/` 중 계약 파일 외 신규 파일, `Tests/DAWCoreTests/` | `docs/agents/core-model.md` |
 | audio-engine | `Sources/DAWAudio/`, `Tests/DAWAudioTests/` | `docs/agents/audio-engine.md` |
 | arrange-ui | `Sources/DAWUI/Arrange/`, `Sources/DAWUI/Shell/`, `Sources/DAWUI/Theme/`, `Tests/DAWUITests/Arrange*`·`Interaction*` | `docs/agents/arrange-ui.md` |
@@ -14,7 +14,7 @@
 
 ## 규칙
 1. 자기 소유 경로 밖의 파일은 수정하지 않는다. 필요하면 `docs/requests/<워크스페이스>-<주제>.md`에 요청을 남긴다.
-2. `Sources/DAWCore/Models.swift`, `EngineContract.swift`는 동결된 계약(v2)이다. 변경은 리드만 한다.
+2. `Sources/DAWCore/Models.swift`, `EngineContract.swift`는 동결된 계약(v3)이다. 변경은 리드만 한다.
 3. DAWUI는 AVFoundation을 import하지 않는다. 오디오는 `AudioEngineControlling`으로만 접근한다.
 4. 커밋 전 `swift build`와 `swift test`가 통과해야 한다. 작은 단위로 자주 커밋한다.
 5. 자기 브랜치에만 커밋한다. main 병합과 원격 push는 리드가 한다.

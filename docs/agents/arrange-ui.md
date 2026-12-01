@@ -33,3 +33,13 @@
    입력 장치 선택 팝오버(`engine.inputDevices`, `selectInputDevice`).
 7. 트랙 헤더: 오디오 트랙에 입력 모니터링 토글(`setInputMonitoring`). 녹음 대기 중이면 미터가 입력 레벨을 보여 준다.
 8. 테스트(`Tests/DAWUITests/Arrange*`): 드롭 위치 계산, 붙여넣기 위치, 페이드 핸들 드래그 → 값, 마커 이동.
+
+## M3 (믹스·편곡 확장) — `docs/milestones/M3.md`, 계약 v3는 `docs/ARCHITECTURE.md`
+core-model M3가 main에 병합된 뒤 시작한다(리드가 알린다).
+1. 오토메이션 레인: 트랙 아래로 펼치기, 대상 선택(볼륨·팬·뮤트·센드·이펙트 파라미터), 점 추가/이동/삭제/곡선(linear/hold),
+   선택 영역 지우기, 트랙 헤더에 오토메이션 모드. touch/latch 쓰기는 트랙 헤더 볼륨 드래그 중 `beginAutomationWrite` 사용.
+2. 템포·박자 레인(눈금자 위): 템포 변경 점 추가/이동/값 편집, 박자 변경. 눈금자·그리드·스냅이 박자 변경을 따른다.
+3. 펀치 구간: 눈금자에 표시·드래그, 트랜스포트 버튼(`setPunch`).
+4. 테이크: 테이크가 있는 리전을 펼쳐 테이크 줄 표시, 드래그로 컴프 구간 선택(`setCompSegments`), 활성 테이크 전환, 평탄화.
+5. 트랙 헤더에 출력 버스 표시. 내보내기 대화상자(형식·비트·범위·정규화·스템 트랙 선택) — `SoriCommands`의 바운스 메뉴 대체.
+6. 테스트(`Tests/DAWUITests/Arrange*`).

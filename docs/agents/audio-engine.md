@@ -33,3 +33,16 @@
 7. 페이드: 오디오 리전 재생·바운스에 선형 페이드 인/아웃 적용(렌더 테스트로 검증).
 8. `waveformPeaks(file:)`(백그라운드 계산, 파일+수정 시각 키로 캐시, 버킷당 256프레임 권장), `audioFileDuration(at:)`.
 9. 위 기능을 `LiveAudioEngine`에 구현하면 `EngineContract.swift`의 임시 기본 구현 삭제를 리드에게 요청한다.
+
+## M3 (믹스·편곡 확장) — `docs/milestones/M3.md`, 계약 v3는 `docs/ARCHITECTURE.md` "계약 v3 추가분"
+시작 전 자기 브랜치를 `main`으로 맞춘다. 실시간 규칙(렌더 스레드에서 할당·락 금지)은 그대로.
+1. 버스 그래프: 버스마다 믹서 + 이펙트 체인 → 마스터. 트랙 `outputBusID`, 센드(프리/포스트 페이더, 레벨). `meter(for: busID)`.
+2. 오토메이션 재생: 블록(≤ 256 프레임) 단위로 볼륨·팬·뮤트·센드·이펙트 파라미터 적용. 보간은 DAWCore의
+   `automationValue(lane:at:)`(core-model이 추가)와 같은 규칙(linear/hold). 모드 off면 무시. 바운스에도 적용.
+3. 템포 맵: 재생 위치·메트로놈·MIDI 시퀀싱·오디오 리전 스케줄을 `Project.seconds(at:)`/`tick(at:)` 기반으로. 박자 변경 시 메트로놈 강세.
+4. 펀치: `setPunch`, 펀치 구간 안에서만 기록(오디오·MIDI). 사이클 녹음: 한 바퀴마다 같은 리전에 새 `Take`를 쌓고
+   `stopRecording()`이 테이크가 든 리전을 돌려준다. 컴핑 재생: `compSegments`가 있으면 세그먼트별 테이크를 재생, 경계에 짧은 크로스페이드(5 ms).
+5. 이펙트: 리드 임시 구현(바이패스 EQ)을 실제 chorus·limiter·gate로 교체, 표 매핑, 렌더 테스트.
+6. MIDI 컨트롤러: `controlChange` 라이브 입력 + `Region.midiControllers` 재생. 신스: CC64 서스테인, CC1 → 필터 컷오프 변조, 피치벤드 ±2반음, 녹음 중 CC 기록.
+7. 내보내기: `bounce(…format:normalize:)`(wav 16/24/32f, aiff, caf, m4a AAC), `bounceStems`. 정규화 = 피크 -0.3 dBFS.
+8. 구현 후 `EngineContract.swift`의 임시 v3 기본 구현 삭제를 리드에게 요청.

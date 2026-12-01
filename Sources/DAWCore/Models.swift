@@ -1,6 +1,6 @@
 import Foundation
 
-// FROZEN CONTRACT v2 — shared by every agent. v2 only adds fields; v1 files still decode.
+// FROZEN CONTRACT v3 — shared by every agent. v2/v3 only add fields; v1 files still decode.
 // Change only through the lead (main) workspace; see AGENTS.md.
 
 /// Musical time in ticks. 960 ticks per quarter note.
@@ -49,10 +49,15 @@ public struct Region: Codable, Hashable, Identifiable, Sendable {
     // v2 (optional in JSON so v1 files decode).
     private var storedFadeIn: Double?
     private var storedFadeOut: Double?
+    // v3
+    private var storedTakes: [Take]?
+    private var storedComp: [CompSegment]?
+    private var storedControllers: [MIDIControlEvent]?
 
     enum CodingKeys: String, CodingKey {
         case id, name, start, length, content, isMuted
         case storedFadeIn = "fadeInSeconds", storedFadeOut = "fadeOutSeconds"
+        case storedTakes = "takes", storedComp = "compSegments", storedControllers = "midiControllers"
     }
 }
 
@@ -67,11 +72,65 @@ public extension Region {
         get { storedFadeOut ?? 0 }
         set { storedFadeOut = newValue > 0 ? newValue : nil }
     }
+    /// v3: alternative recordings of this region (cycle/loop recording). Empty = `content` only.
+    var takes: [Take] {
+        get { storedTakes ?? [] }
+        set { storedTakes = newValue.isEmpty ? nil : newValue }
+    }
+    /// v3: comp — which take plays where (ticks relative to region start, sorted, non-overlapping).
+    /// Empty = play `content`. Gaps are silent.
+    var compSegments: [CompSegment] {
+        get { storedComp ?? [] }
+        set { storedComp = newValue.isEmpty ? nil : newValue }
+    }
+    /// v3: MIDI regions only — controller, pitch-bend and pressure events (ticks relative to region start).
+    var midiControllers: [MIDIControlEvent] {
+        get { storedControllers ?? [] }
+        set { storedControllers = newValue.isEmpty ? nil : newValue }
+    }
+}
+
+/// v3: one recorded pass of a region.
+public struct Take: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var content: RegionContent
+    public init(id: UUID = UUID(), name: String, content: RegionContent) {
+        self.id = id; self.name = name; self.content = content
+    }
+}
+
+/// v3: a span of a region taken from one take.
+public struct CompSegment: Codable, Hashable, Sendable {
+    public var start: Tick   // relative to region start
+    public var length: Tick
+    public var takeID: UUID
+    public init(start: Tick, length: Tick, takeID: UUID) {
+        self.start = start; self.length = length; self.takeID = takeID
+    }
+}
+
+/// v3: MIDI controller data. `value` is normalised: CC and pressure 0...1, pitch bend -1...1.
+public struct MIDIControlEvent: Codable, Hashable, Sendable {
+    public enum Kind: Codable, Hashable, Sendable {
+        case controlChange(UInt8) // controller number 0...127 (1 = modulation, 64 = sustain)
+        case pitchBend
+        case channelPressure
+    }
+    public var tick: Tick
+    public var kind: Kind
+    public var value: Double
+    public init(tick: Tick, kind: Kind, value: Double) {
+        self.tick = tick; self.kind = kind; self.value = value
+    }
 }
 
 public enum TrackKind: String, Codable, Sendable { case audio, instrument }
 
-public enum EffectKind: String, Codable, CaseIterable, Sendable { case eq, compressor, delay, reverb, distortion }
+public enum EffectKind: String, Codable, CaseIterable, Sendable {
+    case eq, compressor, delay, reverb, distortion
+    case chorus, limiter, gate // v3
+}
 
 public struct EffectSlot: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
@@ -123,10 +182,17 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     // v2 (optional in JSON so v1 files decode).
     private var storedInput: TrackInput?
     private var storedMonitoring: Bool?
+    // v3
+    private var storedSends: [Send]?
+    /// nil = master bus.
+    public var outputBusID: UUID?
+    private var storedAutomation: [AutomationLane]?
+    private var storedAutomationMode: AutomationMode?
 
     enum CodingKeys: String, CodingKey {
         case id, name, kind, colorIndex, volume, pan, isMuted, isSoloed, isRecordArmed, regions, effects, synth
         case storedInput = "input", storedMonitoring = "isInputMonitored"
+        case storedSends = "sends", outputBusID, storedAutomation = "automation", storedAutomationMode = "automationMode"
     }
 }
 
@@ -152,7 +218,84 @@ public extension Track {
         get { storedMonitoring ?? false }
         set { storedMonitoring = newValue ? true : nil }
     }
+    /// v3: sends to buses.
+    var sends: [Send] {
+        get { storedSends ?? [] }
+        set { storedSends = newValue.isEmpty ? nil : newValue }
+    }
+    /// v3: automation lanes of this track.
+    var automation: [AutomationLane] {
+        get { storedAutomation ?? [] }
+        set { storedAutomation = newValue.isEmpty ? nil : newValue }
+    }
+    /// v3: how this track's automation is played/recorded.
+    var automationMode: AutomationMode {
+        get { storedAutomationMode ?? .read }
+        set { storedAutomationMode = newValue == .read ? nil : newValue }
+    }
 }
+
+/// v3: an auxiliary bus. Buses always feed the master bus.
+public struct Bus: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var colorIndex: Int
+    public var volume: Double      // linear 0...2
+    public var pan: Double         // -1...1
+    public var isMuted: Bool
+    public var effects: [EffectSlot]
+    public var automation: [AutomationLane]
+    public init(id: UUID = UUID(), name: String, colorIndex: Int = 0) {
+        self.id = id; self.name = name; self.colorIndex = colorIndex
+        self.volume = 1; self.pan = 0; self.isMuted = false; self.effects = []; self.automation = []
+    }
+}
+
+/// v3: a track → bus send.
+public struct Send: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var busID: UUID
+    public var level: Double       // linear 0...2
+    public var isPreFader: Bool
+    public init(id: UUID = UUID(), busID: UUID, level: Double = 0.5, isPreFader: Bool = false) {
+        self.id = id; self.busID = busID; self.level = level; self.isPreFader = isPreFader
+    }
+}
+
+/// v3: what an automation lane controls.
+public enum AutomationTarget: Codable, Hashable, Sendable {
+    case volume                    // normalised 0...1 ↔ linear gain 0...2
+    case pan                       // 0...1 ↔ -1...1
+    case mute                      // < 0.5 = unmuted
+    case sendLevel(UUID)           // send id, 0...1 ↔ 0...2
+    case effect(UUID, String)      // effect slot id, parameter key (0...1 as in the effect table)
+}
+
+public enum AutomationCurve: String, Codable, Sendable { case linear, hold }
+
+/// v3: one automation breakpoint; `curve` shapes the segment that starts here.
+public struct AutomationPoint: Codable, Hashable, Sendable {
+    public var tick: Tick
+    public var value: Double       // 0...1
+    public var curve: AutomationCurve
+    public init(tick: Tick, value: Double, curve: AutomationCurve = .linear) {
+        self.tick = tick; self.value = value; self.curve = curve
+    }
+}
+
+/// v3: a lane of automation points (sorted by tick).
+public struct AutomationLane: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var target: AutomationTarget
+    public var points: [AutomationPoint]
+    public var isEnabled: Bool
+    public init(id: UUID = UUID(), target: AutomationTarget, points: [AutomationPoint] = [], isEnabled: Bool = true) {
+        self.id = id; self.target = target; self.points = points; self.isEnabled = isEnabled
+    }
+}
+
+/// v3: `read` plays lanes; `touch`/`latch` record while the user moves a control; `off` ignores lanes.
+public enum AutomationMode: String, Codable, CaseIterable, Sendable { case off, read, touch, latch }
 
 public struct Project: Codable, Hashable, Sendable {
     public var formatVersion: Int
@@ -171,10 +314,17 @@ public struct Project: Codable, Hashable, Sendable {
     // v2 (optional in JSON so v1 files decode).
     private var storedMarkers: [Marker]?
     private var storedCountInBars: Int?
+    // v3
+    private var storedBuses: [Bus]?
+    private var storedTempoChanges: [TempoChange]?
+    private var storedMeterChanges: [MeterChange]?
+    private var storedMasterAutomation: [AutomationLane]?
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, name, tempoBPM, timeSignature, sampleRate, masterVolume, tracks
         case storedMarkers = "markers", storedCountInBars = "countInBars"
+        case storedBuses = "buses", storedTempoChanges = "tempoChanges", storedMeterChanges = "meterChanges"
+        case storedMasterAutomation = "masterAutomation"
     }
 }
 
@@ -199,9 +349,78 @@ public extension Project {
         get { storedCountInBars ?? 0 }
         set { storedCountInBars = newValue > 0 ? min(newValue, 4) : nil }
     }
+    /// v3: auxiliary buses.
+    var buses: [Bus] {
+        get { storedBuses ?? [] }
+        set { storedBuses = newValue.isEmpty ? nil : newValue }
+    }
+    /// v3: tempo changes after the initial `tempoBPM` (sorted by tick; a change at tick 0 replaces it).
+    var tempoChanges: [TempoChange] {
+        get { storedTempoChanges ?? [] }
+        set { storedTempoChanges = newValue.isEmpty ? nil : newValue.sorted { $0.tick < $1.tick } }
+    }
+    /// v3: time-signature changes after the initial `timeSignature` (sorted by bar).
+    var meterChanges: [MeterChange] {
+        get { storedMeterChanges ?? [] }
+        set { storedMeterChanges = newValue.isEmpty ? nil : newValue.sorted { $0.bar < $1.bar } }
+    }
+    /// v3: master bus automation (volume only in M3).
+    var masterAutomation: [AutomationLane] {
+        get { storedMasterAutomation ?? [] }
+        set { storedMasterAutomation = newValue.isEmpty ? nil : newValue }
+    }
+}
+
+/// v3: tempo from `tick` onward (step change).
+public struct TempoChange: Codable, Hashable, Sendable {
+    public var tick: Tick
+    public var bpm: Double
+    public init(tick: Tick, bpm: Double) { self.tick = tick; self.bpm = bpm }
+}
+
+/// v3: time signature from bar `bar` (0-based) onward.
+public struct MeterChange: Codable, Hashable, Sendable {
+    public var bar: Int
+    public var timeSignature: TimeSignature
+    public init(bar: Int, timeSignature: TimeSignature) { self.bar = bar; self.timeSignature = timeSignature }
 }
 
 public extension Project {
-    func seconds(at tick: Tick) -> Double { Double(tick) / Double(ticksPerQuarter) * 60.0 / tempoBPM }
-    func tick(at seconds: Double) -> Tick { Tick((seconds * tempoBPM / 60.0 * Double(ticksPerQuarter)).rounded()) }
+    /// Seconds at `tick`, following `tempoBPM` then each `tempoChanges` step (v3 tempo map).
+    func seconds(at tick: Tick) -> Double {
+        var seconds = 0.0
+        var segmentStart: Tick = 0
+        var bpm = tempoBPM
+        for change in tempoChanges {
+            if change.tick >= tick { break }
+            seconds += Self.secondsFor(ticks: change.tick - segmentStart, bpm: bpm)
+            segmentStart = change.tick
+            bpm = change.bpm
+        }
+        return seconds + Self.secondsFor(ticks: tick - segmentStart, bpm: bpm)
+    }
+
+    /// Inverse of `seconds(at:)`, rounded to the nearest tick.
+    func tick(at seconds: Double) -> Tick {
+        var elapsed = 0.0
+        var segmentStart: Tick = 0
+        var bpm = tempoBPM
+        for change in tempoChanges where change.tick >= segmentStart {
+            let segmentSeconds = Self.secondsFor(ticks: change.tick - segmentStart, bpm: bpm)
+            if elapsed + segmentSeconds > seconds { break }
+            elapsed += segmentSeconds
+            segmentStart = change.tick
+            bpm = change.bpm
+        }
+        return segmentStart + Tick(((seconds - elapsed) * bpm / 60.0 * Double(ticksPerQuarter)).rounded())
+    }
+
+    /// Tempo in effect at `tick`.
+    func tempo(at tick: Tick) -> Double {
+        tempoChanges.last { $0.tick <= tick }?.bpm ?? tempoBPM
+    }
+
+    private static func secondsFor(ticks: Tick, bpm: Double) -> Double {
+        Double(ticks) / Double(ticksPerQuarter) * 60.0 / bpm
+    }
 }

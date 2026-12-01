@@ -27,3 +27,21 @@
 5. 요청 처리: `save(to:)`에서 `file`이 절대 경로인 오디오 리전을 번들 `audio/`로 복사하고 상대 이름으로 바꾼다.
 6. 테스트: 위 전부 + v1 문서 열기 후 저장 시 v2 기본값이 기록되지 않는지.
 `Tests/DAWCoreTests/ContractV2Tests.swift`는 리드 소유다(수정 금지, 다른 파일에 테스트 추가).
+
+## M3 (믹스·편곡 확장) — `docs/milestones/M3.md`, 계약 v3는 `docs/ARCHITECTURE.md` "계약 v3 추가분"
+시작 전 자기 브랜치를 `main`으로 맞춘다. 모든 편집은 실행 취소 1단계, 바뀐 게 없으면 단계를 만들지 않는다.
+1. 버스: `addBus(name:) -> UUID`, `removeBus(id:)`(그 버스로 가는 센드·출력 정리), `updateBus(id:_:)`, 버스 이펙트 추가/삭제/순서.
+2. 센드·출력: `addSend(trackID:busID:) -> UUID`, `setSend(trackID:sendID:level:preFader:)`, `removeSend`, `setTrackOutput(id:busID:)`.
+3. 오토메이션: `addAutomationLane(owner:target:) -> UUID`(owner = 트랙/버스/마스터), `removeAutomationLane`,
+   `setAutomationPoints(owner:laneID:_:)`(정렬·0...1 클램프), `setAutomationMode(trackID:_:)`,
+   `automationValue(lane:at:) -> Double`(linear/hold 보간 — 엔진과 UI가 같은 함수를 쓰도록 DAWCore에 둔다),
+   제스처 기록 도우미: `beginAutomationWrite(owner:laneID:)`, `writeAutomation(value:at:)`, `endAutomationWrite()`(touch/latch, 1단계).
+   리전 이동/복사 시 오토메이션은 따라가지 않는다(트랙 레인 고정).
+4. 템포·박자: `setTempoChanges(_:)`, `addTempoChange(at:bpm:)`, `removeTempoChange(at:)`, `setMeterChanges`/`add`/`remove`.
+   템포가 바뀌면 오디오 리전의 초 길이를 유지하도록 `start`/`length`(틱)를 다시 계산(MIDI는 틱 유지).
+   `TimeGrid`의 마디.박.틱 변환·스냅을 `meterChanges`를 따르도록 확장.
+5. 테이크·컴핑: `addTake(regionID:_:)`, `setActiveTake(regionID:takeID:)`(세그먼트 1개로 전체 덮기), `setCompSegments(regionID:_:)`
+   (정렬·겹침 제거·리전 길이로 자르기), `removeTake`, `flattenComp(regionID:)`(오디오 = 세그먼트 유지, MIDI = 노트 합치기).
+6. MIDI 컨트롤러: `setControllers(_:inRegion:)`, 자르기/트림/붙여넣기 시 컨트롤러 이벤트도 함께 나누기·이동.
+7. 순환 검사: 출력·센드는 버스로만 가고 버스는 마스터로만 가므로 순환 불가 — 잘못된 ID(없는 버스)는 거부.
+8. XCTest 전부. `ContractV2Tests`/`ContractV3Tests`는 리드 소유.
