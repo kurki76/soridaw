@@ -2,11 +2,19 @@ import DAWCore
 import SwiftUI
 
 enum MixerMetrics {
-    static let stripWidth: CGFloat = 96
-    static let effectAreaHeight: CGFloat = 108
+    static let stripWidth: CGFloat = 104
+    static let effectAreaHeight: CGFloat = 76
+    static let sendAreaHeight: CGFloat = 62
+    /// Strips never get shorter than this; the mixer scrolls vertically instead.
+    static let minStripHeight: CGFloat = 470
+    /// Rows above the fader on track strips (effects, sends, routing, pan, toggles, input), so
+    /// strips without them keep their faders level with track faders.
+    static let rowsAboveFader: CGFloat = effectAreaHeight + sendAreaHeight + 18 + 27 + 18 + StripInputRow.height
+    static let masterFaderInset: CGFloat = rowsAboveFader + 5 * SoriSpacing.s
 }
 
-/// One track's channel strip: name, effect slots, pan, M/S/R, fader + meter.
+/// One track's channel strip: name, effect slots, sends, output / automation mode, pan,
+/// M/S/R, fader + meter.
 struct ChannelStripView: View {
     let track: Track
     let isSelected: Bool
@@ -16,23 +24,39 @@ struct ChannelStripView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: SoriSpacing.m) {
+        VStack(spacing: SoriSpacing.s) {
             header
             ScrollView(.vertical) {
-                EffectSlotsView(track: track,
+                EffectSlotsView(effects: track.effects, ownerName: track.name,
                                 onChange: { name, chain in update(name) { $0.effects = chain } },
+                                onRemove: { store.removeTrackEffect(trackID: track.id, slotID: $0) },
                                 onFocus: focusEffect)
             }
             .frame(height: MixerMetrics.effectAreaHeight)
             .scrollIndicators(.never)
 
-            PanControl(pan: track.pan, label: "\(track.name) 팬", edit: liveEdit("Pan") { $0.pan = $1 })
+            ScrollView(.vertical) {
+                SendsView(track: track, buses: store.project.buses, store: store)
+            }
+            .frame(height: MixerMetrics.sendAreaHeight)
+            .scrollIndicators(.never)
+
+            HStack(spacing: 2) {
+                OutputMenu(track: track, buses: store.project.buses) {
+                    store.setTrackOutput(id: track.id, busID: $0)
+                }
+                AutomationModeMenu(mode: track.automationMode, ownerName: track.name) {
+                    store.setAutomationMode(trackID: track.id, $0)
+                }
+            }
+            .frame(height: 18)
+
+            PanControl(pan: track.pan, label: "\(track.name) 팬", edit: panEdit)
             StripToggles(track: track) { name, change in update(name, change) }
             StripInputRow(track: track) { InputEditing.toggleMonitoring(store, trackID: track.id) }
 
             HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: track.volume, label: "\(track.name) 볼륨",
-                          edit: liveEdit("Volume") { $0.volume = min(max($1, 0), MixerMath.maxGain) })
+                FaderView(gain: track.volume, label: "\(track.name) 볼륨", edit: volumeEdit)
                 PolledMeter(engine: engine, trackID: track.id, label: track.name)
             }
             .frame(maxHeight: .infinity)
@@ -79,12 +103,24 @@ struct ChannelStripView: View {
         store.updateTrack(id: track.id, actionName: actionName, change)
     }
 
-    /// Live track edit: every drag step updates the track, the whole drag is one undo step.
-    private func liveEdit(_ actionName: String,
-                          _ assign: @escaping (inout Track, Double) -> Void) -> LiveEdit<Double> {
+    /// Volume drag: a live edit, or an automation write in touch/latch while playing.
+    private var volumeEdit: LiveEdit<Double> {
         let store = store, id = track.id
-        return .store(store, actionName) { value in
-            store.updateTrack(id: id, actionName: actionName) { assign(&$0, value) }
+        return AutomationWriter.shared.edit(
+            store: store, engine: engine, owner: .track(id), target: .volume, mode: track.automationMode,
+            actionName: "Volume", normalize: AutomationValue.normalized(gain:)
+        ) { value in
+            store.updateTrack(id: id, actionName: "Volume") { $0.volume = min(max(value, 0), MixerMath.maxGain) }
+        }
+    }
+
+    private var panEdit: LiveEdit<Double> {
+        let store = store, id = track.id
+        return AutomationWriter.shared.edit(
+            store: store, engine: engine, owner: .track(id), target: .pan, mode: track.automationMode,
+            actionName: "Pan", normalize: AutomationValue.normalized(pan:)
+        ) { value in
+            store.updateTrack(id: id, actionName: "Pan") { $0.pan = min(max(value, -1), 1) }
         }
     }
 
@@ -132,19 +168,19 @@ struct StripToggles: View {
     }
 }
 
-/// Master bus strip: master volume and master meter (no effects in contract v1).
+/// Master bus strip: master volume and master meter (no master effects in contract v3).
 struct MasterStripView: View {
     let store: ProjectStore
     let engine: any AudioEngineControlling
 
     var body: some View {
-        VStack(spacing: SoriSpacing.m) {
+        VStack(spacing: SoriSpacing.s) {
             Text("마스터")
                 .font(SoriFont.body.weight(.semibold))
                 .foregroundStyle(SoriColor.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            Spacer().frame(height: MixerMetrics.effectAreaHeight)
+            Spacer().frame(height: MixerMetrics.masterFaderInset)
             HStack(alignment: .bottom, spacing: 4) {
                 FaderView(gain: store.project.masterVolume, label: "마스터 볼륨",
                           edit: .store(store, "Master Volume") { store.setMasterVolume($0) })
