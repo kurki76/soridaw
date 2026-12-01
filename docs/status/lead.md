@@ -1,7 +1,7 @@
 # 리드 상태 (main)
 
 ## 완료
-- 스캐폴드 커밋 `b34a2fd`.
+- 스캐폴드 커밋 `bbe9bca`.
 - 네 브랜치(core-model, audio-engine, arrange-ui, editors-ui) `--no-ff` 병합. 파일 충돌 없음, 계약 파일(Models, EngineContract) 변경 없음.
 - 병합 후 의미 충돌 1건 수정: `SoriSession.splitAtPlayhead`의 undo 이름 지정 순서(core-model의 `groupsByEvent = false`와 충돌).
 - `DAWUITests` 타깃 추가, arrange-ui·editors-ui가 제출한 테스트 3개 파일 이동. 소유 범위를 AGENTS.md/CLAUDE.md에 반영.
