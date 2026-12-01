@@ -3,6 +3,26 @@
 브랜치 `zzigee/editors-ui`. `swift build` / `swift test` 통과. 소유 경로(`Sources/DAWUI/PianoRoll|Mixer|Inspector`) 밖의 코드는 수정하지 않았다.
 문서는 `docs/requests/`(요청)와 이 파일만 추가했다.
 
+## M3 마무리 라운드 — 완료
+`swift build` / 전체 `swift test` 통과 (DAWUITests swift-testing 100개, editors 신규 11개). 소유 경로 밖은 수정하지 않았다. 공개 API 변화 없음.
+
+- **버스 오토메이션 모드 저장**: `EditorFocus.busAutomationModes`를 지우고 `bus.automationMode` + `store.setAutomationMode(busID:_:)` 사용(버스 스트립·버스 인스펙터). 실행 취소 1단계, 프로젝트에 저장된다.
+- **오토메이션 값 따라가기**: 재생 중 read/touch/latch이면 페이더·팬·센드 노브가 `lane.value(at: engine.transport.position)`을 30 Hz로 표시
+  (`MixerAutomatedValue`, 순수 로직 `MixerAutomationFollow`). off·정지 중·레인 없음/비활성/점 없음이면 정적 값. 드래그 중에는 드래그 값.
+  따라가는 동안 볼륨·팬 수치가 강조색. 타임라인은 따라갈 레인이 없으면 멈출 뿐 제거하지 않아, 쓰기 패스가 드래그 중에 레인을 만들어도 드래그가 끊기지 않는다.
+- **센드·이펙트 파라미터 쓰기**: 센드 레벨 노브와 인스펙터 이펙트 슬라이더도 touch/latch + 재생 중이면 `AutomationWriter`로 기록
+  (`.sendLevel(sendID)`, `.effect(slotID, key)`; 레인 자동 생성, 패스당 실행 취소 1단계). 트랙·버스 이펙트 모두. 인스펙터에 엔진이 없으면(`init(store:)`) 일반 편집.
+  편집 생성은 `MixerAutomationEdits`로 모아 테스트가 실제 경로를 돈다.
+- **마스터 볼륨 오토메이션**: 계약에 마스터 모드가 없으므로 마스터 스트립 머리에 "기록" 토글(세션 UI 상태, `EditorFocus.isMasterAutomationWriteEnabled`).
+  켜면 재생 중 마스터 페이더 드래그가 `.master` 볼륨 레인에 touch로 기록. 마스터 레인은 토글과 상관없이 read처럼 따라간다.
+- 테스트(`Tests/DAWUITests/EditorsAutomationFollowTests.swift`): 따라가기 조건·단위 변환, 센드 touch/latch/read, 트랙·버스 이펙트 쓰기(엔진 없으면 일반 편집), 마스터 쓰기·토글 끔·정지 중.
+
+### 마무리 라운드 알려진 문제
+- 이펙트 파라미터 슬라이더는 쓰기만 하고 재생 중 오토메이션 값을 따라 움직이지는 않는다(지시서 범위는 페이더·팬·센드).
+- 마스터 "기록" 토글은 저장되지 않는다(계약에 필드 없음).
+- 래치 패스가 열려 있는 동안 다른 편집이 같은 실행 취소 단계에 묶이는 문제는 그대로(스토어 제스처가 하나뿐).
+- 시각 확인은 하지 않았다(빌드·논리 테스트로 확인).
+
 ## M3 (믹스·편곡 확장) — 완료
 `swift build` / 전체 `swift test` 통과 (DAWUITests swift-testing 89개, editors 신규 23개; DAWCoreTests 234개 그대로).
 소유 경로 밖은 수정하지 않았다. 공개 API·시그니처 변화 없음(`MixerView`, `InspectorView`, `PianoRollView` 그대로) — 리드 연결 작업 없음.
@@ -38,11 +58,9 @@
   드래그 중엔 지역 미리보기, 놓을 때 `setControllers(_:inRegion:kind:)` 한 번(그 종류만 교체, 실행 취소 1단계).
 
 ### M3 알려진 문제 / 미완료
-- **버스 오토메이션 모드가 저장되지 않음**: 계약 v3의 `Bus`에 `automationMode`가 없어 세션 UI 상태로 둔다(`EditorFocus.busAutomationModes`).
-  쓰기는 `beginAutomationWrite(mode:)`로 정상 동작. 요청: `docs/requests/editors-ui-bus-automation-mode.md`.
+- (마무리 라운드에서 해결) 버스 오토메이션 모드 저장.
 - 래치 패스가 열려 있는 동안(놓은 뒤~재생 정지) 다른 편집도 같은 "Write Automation" 실행 취소 단계에 묶인다(스토어 제스처가 하나뿐).
-- 쓰기 중 페이더는 정적 값(`volume`/`pan`)을 표시한다. 읽기 모드 재생 중 오토메이션 값을 따라 움직이지는 않는다(엔진 값 조회 API 없음).
-- 센드 레벨·이펙트 파라미터 드래그는 오토메이션을 쓰지 않는다(지시서 범위는 페이더·팬). 마스터 스트립 오토메이션 모드 없음(계약에 필드 없음).
+- (마무리 라운드에서 해결) 재생 중 오토메이션 값 따라가기, 센드·이펙트 쓰기, 마스터 볼륨 쓰기.
 - 컨트롤러 레인은 세기 레인과 번갈아 표시(도크 높이 260pt에서 두 레인을 쌓으면 그리드가 너무 작아짐).
 - 시각 확인: 앱 실행·창 캡처는 했으나 UI 스크립팅 권한이 없어 믹서/버스 화면은 직접 띄워 보지 못했다(빌드·논리 테스트로만 확인).
 
