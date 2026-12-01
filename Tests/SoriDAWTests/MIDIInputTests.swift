@@ -15,9 +15,18 @@ final class MIDIInputTests: XCTestCase {
         XCTAssertEqual(MIDIMessageParser.message(fromWord: word(0x90, 60, 0)), .off(pitch: 60), "velocity 0 = note off")
     }
 
+    func testControllerParsing() {
+        XCTAssertEqual(MIDIMessageParser.message(fromWord: word(0xB0, 64, 127)), .control(.controlChange(64), 1))
+        XCTAssertEqual(MIDIMessageParser.message(fromWord: word(0xB2, 1, 0)), .control(.controlChange(1), 0))
+        XCTAssertEqual(MIDIMessageParser.message(fromWord: word(0xD0, 127, 0)), .control(.channelPressure, 1))
+        XCTAssertEqual(MIDIMessageParser.message(fromWord: word(0xE0, 0, 64)), .control(.pitchBend, 0), "centre")
+        XCTAssertEqual(MIDIMessageParser.message(fromWord: word(0xE0, 127, 127)), .control(.pitchBend, 1), "max")
+        XCTAssertEqual(MIDIMessageParser.message(fromWord: word(0xE0, 0, 0)), .control(.pitchBend, -1), "min")
+    }
+
     func testIgnoresOtherMessages() {
-        XCTAssertNil(MIDIMessageParser.message(fromWord: word(0xB0, 64, 127)), "control change")
-        XCTAssertNil(MIDIMessageParser.message(fromWord: word(0xE0, 0, 64)), "pitch bend")
+        XCTAssertNil(MIDIMessageParser.message(fromWord: word(0xC0, 5, 0)), "program change")
+        XCTAssertNil(MIDIMessageParser.message(fromWord: word(0xA0, 60, 10)), "poly pressure")
         XCTAssertNil(MIDIMessageParser.message(fromWord: 0x1000_0000), "system message type")
         XCTAssertNil(MIDIMessageParser.message(fromWord: 0x4090_3C00), "MIDI 2.0 type")
     }

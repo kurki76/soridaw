@@ -35,7 +35,7 @@ final class MIDIInput {
         }
         let portStatus = MIDIInputPortCreateWithProtocol(client, "SoriDAW Input" as CFString, ._1_0, &port) {
             [weak self] eventList, _ in
-            let messages = MIDIMessageParser.noteMessages(in: eventList)
+            let messages = MIDIMessageParser.messages(in: eventList)
             guard !messages.isEmpty else { return }
             Task { @MainActor in self?.handle(messages) }
         }
@@ -65,6 +65,9 @@ final class MIDIInput {
             case let .off(pitch):
                 guard let trackID = soundingNotes.removeValue(forKey: pitch) else { continue }
                 engine.noteOff(trackID: trackID, pitch: pitch)
+            case let .control(kind, value):
+                guard let trackID = MIDITargetTrack.resolve(in: currentStore()) else { continue }
+                engine.controlChange(trackID: trackID, kind: kind, value: value)
             }
         }
     }
@@ -73,11 +76,13 @@ final class MIDIInput {
 enum MIDINoteMessage: Equatable {
     case on(pitch: UInt8, velocity: UInt8)
     case off(pitch: UInt8)
+    /// Value normalised as in `MIDIControlEvent`: CC/pressure 0...1, pitch bend -1...1.
+    case control(MIDIControlEvent.Kind, Double)
 }
 
-/// Extracts note messages from MIDI 1.0 universal packets (all channels merged).
+/// Extracts note and controller messages from MIDI 1.0 universal packets (all channels merged).
 enum MIDIMessageParser {
-    static func noteMessages(in list: UnsafePointer<MIDIEventList>) -> [MIDINoteMessage] {
+    static func messages(in list: UnsafePointer<MIDIEventList>) -> [MIDINoteMessage] {
         var out: [MIDINoteMessage] = []
         for packet in list.unsafeSequence() {
             let words = packet.words()
@@ -90,11 +95,17 @@ enum MIDIMessageParser {
     static func message(fromWord word: UInt32) -> MIDINoteMessage? {
         guard word >> 28 == 0x2 else { return nil }
         let status = UInt8((word >> 16) & 0xF0)
-        let pitch = UInt8((word >> 8) & 0x7F)
-        let velocity = UInt8(word & 0x7F)
+        let data1 = UInt8((word >> 8) & 0x7F)
+        let data2 = UInt8(word & 0x7F)
         switch status {
-        case 0x90 where velocity > 0: return .on(pitch: pitch, velocity: velocity)
-        case 0x90, 0x80: return .off(pitch: pitch)
+        case 0x90 where data2 > 0: return .on(pitch: data1, velocity: data2)
+        case 0x90, 0x80: return .off(pitch: data1)
+        case 0xB0: return .control(.controlChange(data1), Double(data2) / 127)
+        case 0xD0: return .control(.channelPressure, Double(data1) / 127)
+        case 0xE0:
+            // 14-bit, LSB first; 8192 = centre.
+            let raw = Int(data2) << 7 | Int(data1)
+            return .control(.pitchBend, max(-1, Double(raw - 8192) / 8191))
         default: return nil
         }
     }
