@@ -43,6 +43,19 @@ public final class ArrangeViewState {
     /// Marker picked in the marker lane (rename/delete target).
     public var selectedMarkerID: UUID?
 
+    /// Tracks whose automation lanes are shown under them.
+    public var automationTrackIDs: Set<UUID> = []
+    /// Regions whose takes are expanded into rows under their track.
+    public var expandedTakeRegionIDs: Set<UUID> = []
+    /// Selected automation point or time range (Delete erases it).
+    public var automationSelection: AutomationSelection?
+    /// Track whose header volume is writing automation (a latch pass stays open until the transport stops).
+    var automationWriteTrackID: UUID?
+    /// Punch range shown on the ruler; the UI owns it and pushes every change to the engine (`setPunch`).
+    public var punch = PunchRange()
+    /// Export dialog visibility.
+    public var isExportPresented = false
+
     /// Waveform envelopes fetched from the engine, keyed by audio file name.
     let waveforms = WaveformCache()
 
@@ -58,6 +71,11 @@ public final class ArrangeViewState {
         let bar = MusicalGrid.barTicks(project.timeSignature)
         let end = max(project.endTick + bar * Self.trailingBars, bar * Self.minimumBars)
         return scale.x(end)
+    }
+
+    /// Height including expanded takes and automation lanes, plus one spare lane.
+    func contentHeight(for project: Project) -> CGFloat {
+        lanes(for: project).contentHeight + trackHeight
     }
 
     public func contentHeight(trackCount: Int) -> CGFloat {

@@ -26,7 +26,7 @@ public struct ArrangeView: View {
 
     public var body: some View {
         let contentWidth = ui.contentWidth(for: store.project)
-        let contentHeight = ui.contentHeight(trackCount: store.project.tracks.count)
+        let contentHeight = ui.contentHeight(for: store.project)
 
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -145,7 +145,7 @@ public struct ArrangeView: View {
         guard !files.isEmpty else { return false }
         let target = AudioDrop.target(
             at: CGPoint(x: location.x + ui.scrollX, y: location.y + ui.scrollY), in: store.project,
-            scale: ui.scale, lanes: LaneLayout(trackHeight: ui.trackHeight, trackCount: store.project.tracks.count),
+            scale: ui.scale, lanes: ui.lanes(for: store.project),
             snap: ui.snap, bypassSnap: NSEvent.modifierFlags.contains(.command))
         let failures = AudioDrop.perform(files, at: target, store: store, engine: engine)
         if !failures.isEmpty { ui.errorMessage = AudioDrop.failureSummary(failures) }
@@ -157,7 +157,7 @@ public struct ArrangeView: View {
 
     private func clamp() {
         ui.clampScroll(contentWidth: ui.contentWidth(for: store.project),
-                       contentHeight: ui.contentHeight(trackCount: store.project.tracks.count))
+                       contentHeight: ui.contentHeight(for: store.project))
     }
 
     /// Point → timeline-viewport coordinates.
@@ -200,14 +200,19 @@ struct TrackHeaderColumn: View {
 
     var body: some View {
         let tracks = store.project.tracks
-        let lanes = LaneLayout(trackHeight: ui.trackHeight, trackCount: tracks.count)
+        let lanes = ui.lanes(for: store.project)
         let rows = lanes.visibleTracks(top: ui.scrollY, height: max(ui.viewportSize.height, 1) + ui.trackHeight)
 
         ZStack(alignment: .topLeading) {
             SoriColor.background
             ForEach(rows.map { (index: $0, track: tracks[$0]) }, id: \.track.id) { row in
-                TrackHeaderRow(store: store, engine: engine, track: row.track, index: row.index, height: ui.trackHeight)
-                    .offset(y: lanes.y(ofTrack: row.index) - ui.scrollY)
+                VStack(spacing: 0) {
+                    TrackHeaderRow(store: store, engine: engine, ui: ui, track: row.track, index: row.index, height: ui.trackHeight)
+                    ForEach(lanes.rows(ofTrack: row.index), id: \.self) { sub in
+                        LaneRowHeader(store: store, engine: engine, ui: ui, track: row.track, row: sub)
+                    }
+                }
+                .offset(y: lanes.y(ofTrack: row.index) - ui.scrollY)
             }
         }
         .clipped()

@@ -19,11 +19,13 @@ public struct SoriSession {
     // MARK: Transport
 
     public func togglePlay() {
+        if transport.isPlaying { finishAutomationWrite() }
         if transport.isRecording { finishRecording() } else if transport.isPlaying { engine.stop() } else { engine.play() }
     }
 
     /// Stops; when already stopped, returns to the start.
     public func stop() {
+        finishAutomationWrite()
         if transport.isRecording { finishRecording() } else if transport.isPlaying { engine.stop() } else { engine.seek(to: 0) }
     }
 
@@ -228,6 +230,8 @@ public struct SoriSession {
 
     /// Delete removes the selected regions; with none selected, the selected marker.
     func deleteSelectionOrMarker() {
-        if store.selection.regionIDs.isEmpty { removeSelectedMarker() } else { deleteSelection() }
+        if !store.selection.regionIDs.isEmpty { deleteSelection(); return }
+        if eraseAutomationSelection() { return }
+        removeSelectedMarker()
     }
 }

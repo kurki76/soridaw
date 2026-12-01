@@ -74,6 +74,10 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
             ui.waveforms.reset()
             ui.selectedMarkerID = nil
             ui.regionClipboard = RegionClipboard()   // audio file names belong to the old bundle
+            ui.automationTrackIDs = []
+            ui.expandedTakeRegionIDs = []
+            ui.automationSelection = nil
+            ui.automationWriteTrackID = nil
             connectEngine()
         }
     }

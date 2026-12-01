@@ -16,12 +16,14 @@ struct TimelineCanvasView: View {
         // Read observable state here (not inside the Canvas closure) so SwiftUI tracks it.
         let renderer = TimelineRenderer(
             project: store.project,
-            geometry: TimelineGeometry(scale: ui.scale, lanes: LaneLayout(trackHeight: ui.trackHeight, trackCount: store.project.tracks.count)),
+            geometry: TimelineGeometry(scale: ui.scale, lanes: ui.lanes(for: store.project)),
             origin: CGPoint(x: ui.scrollX, y: ui.scrollY),
             selection: store.selection,
             preview: interaction.preview,
             palette: ThemePalette(scheme),
-            waveforms: ui.waveforms.peaks)
+            waveforms: ui.waveforms.peaks,
+            expandedTakes: ui.expandedTakeRegionIDs,
+            automationSelection: ui.automationSelection)
 
         Canvas(opaque: true) { ctx, size in
             var c = ctx
@@ -56,6 +58,14 @@ struct TimelineCanvasView: View {
     @ViewBuilder private var contextMenu: some View {
         let ids = store.selection.regionIDs
         let session = SoriSession(store: store, engine: engine, ui: ui)
+        if let sel = ui.automationSelection {
+            automationMenu(sel, session: session)
+            Divider()
+        }
+        if let region = session.selectedTakeRegion {
+            takeMenu(region, session: session)
+            Divider()
+        }
         Button("잘라내기") { session.cutSelection() }.disabled(ids.isEmpty)
         Button("복사") { session.copySelection() }.disabled(ids.isEmpty)
         Button("재생헤드에 붙여넣기") { session.paste() }.disabled(!session.canPaste)
@@ -71,5 +81,33 @@ struct TimelineCanvasView: View {
         Divider()
         Button("삭제", role: .destructive) { store.deleteRegions(ids: ids) }
             .disabled(ids.isEmpty)
+    }
+
+    @ViewBuilder private func automationMenu(_ sel: AutomationSelection, session: SoriSession) -> some View {
+        Button(sel.range != nil ? "선택 구간의 오토메이션 지우기" : "선택한 점 삭제") { session.eraseAutomationSelection() }
+            .disabled(sel.range == nil && sel.pointIndex == nil)
+        Button("곡선: 직선") { session.setAutomationCurve(.linear) }
+            .disabled(sel.range == nil && sel.pointIndex == nil)
+        Button("곡선: 유지 (계단)") { session.setAutomationCurve(.hold) }
+            .disabled(sel.range == nil && sel.pointIndex == nil)
+    }
+
+    @ViewBuilder private func takeMenu(_ region: Region, session: SoriSession) -> some View {
+        Button(ui.expandedTakeRegionIDs.contains(region.id) ? "테이크 접기" : "테이크 펼치기") {
+            session.toggleTakes(regionID: region.id)
+        }
+        Menu("활성 테이크") {
+            ForEach(region.takes) { take in
+                Button((region.activeTakeID == take.id ? "✓ " : "") + take.name) {
+                    store.setActiveTake(regionID: region.id, takeID: take.id)
+                }
+            }
+        }
+        Menu("테이크 삭제") {
+            ForEach(region.takes) { take in
+                Button(take.name, role: .destructive) { store.removeTake(regionID: region.id, takeID: take.id) }
+            }
+        }
+        Button("컴프 평탄화") { session.flattenTakes(regionID: region.id) }
     }
 }

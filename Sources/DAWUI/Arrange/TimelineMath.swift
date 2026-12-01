@@ -205,35 +205,6 @@ public struct TimelineScale: Equatable, Sendable {
     }
 }
 
-/// Vertical layout of track lanes.
-public struct LaneLayout: Equatable, Sendable {
-    public var trackHeight: CGFloat
-    public var trackCount: Int
-
-    public init(trackHeight: CGFloat, trackCount: Int) {
-        self.trackHeight = trackHeight; self.trackCount = trackCount
-    }
-
-    public var contentHeight: CGFloat { CGFloat(trackCount) * trackHeight }
-
-    /// Track index under a content-space y, or nil outside all lanes.
-    public func trackIndex(atY y: CGFloat) -> Int? {
-        guard y >= 0, trackHeight > 0 else { return nil }
-        let i = Int(y / trackHeight)
-        return i < trackCount ? i : nil
-    }
-
-    public func y(ofTrack index: Int) -> CGFloat { CGFloat(index) * trackHeight }
-
-    /// Range of track indices intersecting the vertical window [top, top+height).
-    public func visibleTracks(top: CGFloat, height: CGFloat) -> Range<Int> {
-        guard trackCount > 0, trackHeight > 0 else { return 0..<0 }
-        let first = max(0, Int(top / trackHeight))
-        let last = min(trackCount, Int(((top + height) / trackHeight).rounded(.up)))
-        return first < last ? first..<last : 0..<0
-    }
-}
-
 public extension Project {
     /// Last tick covered by any region (0 for an empty project).
     var endTick: Tick {
