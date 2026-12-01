@@ -16,9 +16,9 @@
 
 ## M3 마무리 라운드 (계약 v3.2 이후)
 ### core-model
-- [ ] `setPunch(_ settings: PunchSettings)`(실행 취소 1단계, start < end 보정).
-- [ ] 저장 시 `takes[].content`의 절대 경로 오디오도 번들로 복사·상대 경로로(같은 파일 1회 복사) — `docs/requests/audio-engine-v3.md` 2번.
-- [ ] `Take.midiControllers`: `setActiveTake`/컴프 평탄화 시 활성 테이크 컨트롤러를 리전 `midiControllers`로 복사, 분할·트림 시 테이크 컨트롤러도 함께 자르기.
+- [x] (48fb348) `setPunch(_ settings: PunchSettings)`(실행 취소 1단계, start < end 보정).
+- [x] (2e79c2a) 저장 시 `takes[].content`의 절대 경로 오디오도 번들로 복사·상대 경로로(같은 파일 1회 복사) — `docs/requests/audio-engine-v3.md` 2번.
+- [x] (0cf4af2) `Take.midiControllers`: `setActiveTake`/컴프 평탄화 시 활성 테이크 컨트롤러를 리전 `midiControllers`로 복사, 분할·트림 시 테이크 컨트롤러도 함께 자르기.
 ### audio-engine
 - [ ] 사이클 녹음에서 테이크마다 `Take.midiControllers` 기록.
 - [ ] 플러그인 지연 보정(리미터 등 지연이 있는 이펙트 → 트랙·버스 경로 정렬).
@@ -33,3 +33,7 @@
 - [ ] read 재생 중 페이더·팬·센드 노브가 오토메이션 값을 따라 움직이기(`lane.value(at: transport.position)`로 UI가 계산).
 - [ ] 센드 레벨·이펙트 파라미터 드래그도 touch/latch면 오토메이션 쓰기.
 - [ ] 마스터 스트립 볼륨 오토메이션(마스터는 모드 없음 → touch로 쓰기).
+
+## M4 이전 남은 것 (core-model 보고)
+- 여러 세그먼트로 컴핑된 MIDI 리전은 세그먼트별 테이크 컨트롤러가 평탄화 전까지 들리지 않는다(엔진은 리전 컨트롤러를 재생).
+- 활성 테이크의 리전 편집(노트·컨트롤러)이 테이크로 되돌아 쓰이지 않는다 — 테이크 전환 후 돌아오면 편집이 사라짐.
