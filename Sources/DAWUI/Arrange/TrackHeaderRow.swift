@@ -200,7 +200,7 @@ struct TrackHeaderRow: View {
             .accessibilityLabel("오토메이션 레인")
             .accessibilityValue(shown ? "\(count)개 표시" : "숨김")
 
-            AutomationModeMenu(store: store, track: track)
+            TrackHeaderAutomationModeMenu(store: store, track: track)
         }
     }
 

@@ -69,7 +69,7 @@ struct LaneRowHeader: View {
 }
 
 /// Track automation mode (off / read / touch / latch).
-struct AutomationModeMenu: View {
+struct TrackHeaderAutomationModeMenu: View {
     let store: ProjectStore
     let track: Track
 
