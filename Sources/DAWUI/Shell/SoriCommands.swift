@@ -11,6 +11,7 @@ import SwiftUI
 /// are handled by `RootView` itself so they never steal keys from text fields; the menu lists them in titles.
 public struct SoriCommands: Commands {
     @FocusedValue(\.soriSession) private var session
+    @FocusedValue(\.soriArrangeFocused) private var arrangeFocused
     private let onOpen: @MainActor (ProjectStore) -> Void
 
     /// - Parameter onOpen: receives the store loaded from a `.soridaw` bundle; the host swaps it into its window.
@@ -41,15 +42,36 @@ public struct SoriCommands: Commands {
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
 
+        // ⌘X/⌘C/⌘V/⌘A/Delete use the standard Edit items (routed to the focused arrange area or piano roll).
+        // Region-only commands are enabled only while the arrange area is focused, and their keys
+        // (⌘D, Delete) are handled by RootView, so the piano roll keeps them when it has focus.
         CommandGroup(after: .pasteboard) {
+            let regionsReady = isArrangeActive && session?.store.selection.regionIDs.isEmpty == false
             Divider()
-            Button("모든 리전 선택") { textAction("selectAll:") ?? session?.selectAllRegions() }
-                .keyboardShortcut("a")
+            Button("리전 복제 (⌘D)") { session?.duplicateSelection() }
+                .disabled(!regionsReady)
+            Button("모든 리전 선택 (⌘A)") { session?.selectAllRegions() }
+                .disabled(!isArrangeActive)
             Button("재생헤드에서 리전 자르기") { session?.splitAtPlayhead() }
                 .keyboardShortcut("t")
                 .disabled(session == nil)
             Button("선택한 리전 삭제 (Delete)") { session?.deleteSelection() }
-                .disabled(session?.store.selection.regionIDs.isEmpty ?? true)
+                .disabled(!regionsReady)
+        }
+
+        CommandMenu("마커") {
+            Group {
+                Button("재생헤드에 마커 추가") { session?.addMarkerAtPlayhead() }
+                    .keyboardShortcut("m", modifiers: [.command, .option])
+                Button("이전 마커로") { session?.goToPreviousMarker() }
+                    .keyboardShortcut("[", modifiers: [.command, .option])
+                Button("다음 마커로") { session?.goToNextMarker() }
+                    .keyboardShortcut("]", modifiers: [.command, .option])
+                Divider()
+                Button("선택한 마커 삭제") { session?.removeSelectedMarker() }
+                    .disabled(session?.ui.selectedMarkerID == nil)
+            }
+            .disabled(session == nil)
         }
 
         CommandMenu("트랜스포트") {
@@ -85,6 +107,8 @@ public struct SoriCommands: Commands {
             Divider()
         }
     }
+
+    private var isArrangeActive: Bool { session != nil && arrangeFocused == true }
 
     /// When a text field is being edited, forwards the action to it and returns `()`; otherwise nil.
     @MainActor

@@ -12,6 +12,9 @@ public struct ArrangeView: View {
     let onSplit: () -> Void
 
     @State private var interaction = TimelineInteraction()
+    /// Keyboard focus of the arrange area; mirrored to `ui.isArrangeFocused` for the key handler and menus.
+    @FocusState private var isFocused: Bool
+    @State private var isDropTargeted = false
 
     public init(store: ProjectStore, engine: any AudioEngineControlling, ui: ArrangeViewState,
                 onOpenRegion: @escaping (UUID) -> Void = { _ in }, onSplit: @escaping () -> Void = {}) {
@@ -30,11 +33,20 @@ public struct ArrangeView: View {
                 ArrangeToolbar(store: store, ui: ui)
                     .frame(width: headerWidth)
                     .soriHairline(.trailing)
-                RulerView(store: store, engine: engine, ui: ui)
+                RulerView(store: store, engine: engine, ui: ui, onActivate: activate)
             }
             .frame(height: SoriLayout.rulerHeight)
             .background(SoriColor.panel)
             .soriHairline(.bottom)
+
+            HStack(spacing: 0) {
+                markerHeader
+                    .frame(width: headerWidth)
+                    .soriHairline(.trailing)
+                MarkerLaneView(store: store, engine: engine, ui: ui, onActivate: activate)
+            }
+            .frame(height: SoriLayout.markerLaneHeight)
+            .background(SoriColor.panel)
 
             HStack(spacing: 0) {
                 TrackHeaderColumn(store: store, engine: engine, ui: ui)
@@ -57,16 +69,38 @@ public struct ArrangeView: View {
         .background(EventMonitorView(onScroll: handleScroll, onMagnify: handleMagnify))
         .onChange(of: contentWidth) { _, _ in clamp() }
         .onChange(of: contentHeight) { _, _ in clamp() }
-        .onAppear { interaction.onOpenRegion = onOpenRegion }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .onChange(of: isFocused) { _, focused in ui.isArrangeFocused = focused }
+        .modifier(EditMenuCommands(session: SoriSession(store: store, engine: engine, ui: ui)))
+        .onAppear {
+            interaction.onOpenRegion = onOpenRegion
+            isFocused = true
+        }
+    }
+
+    /// Clicking the timeline, ruler or marker lane gives the arrange area keyboard focus.
+    private func activate() {
+        if !isFocused { isFocused = true }
     }
 
     private var timeline: some View {
         GeometryReader { geo in
             ZStack {
-                TimelineCanvasView(store: store, ui: ui, interaction: interaction, onSplit: onSplit)
+                TimelineCanvasView(store: store, engine: engine, ui: ui, interaction: interaction,
+                                   onSplit: onSplit, onActivate: activate)
                 PlayheadOverlay(engine: engine, ui: ui)
                 if store.project.tracks.isEmpty { emptyState }
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: SoriRadius.medium)
+                        .strokeBorder(SoriColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .allowsHitTesting(false)
+                }
             }
+            .dropDestination(for: URL.self) { urls, location in
+                dropAudio(urls, at: location)
+            } isTargeted: { isDropTargeted = $0 }
             .onAppear { ui.viewportSize = geo.size; clamp() }
             .onChange(of: geo.size) { _, size in ui.viewportSize = size; clamp() }
         }
@@ -83,6 +117,42 @@ public struct ArrangeView: View {
         }
     }
 
+    private var markerHeader: some View {
+        let session = SoriSession(store: store, engine: engine, ui: ui)
+        return HStack(spacing: SoriSpacing.xs) {
+            Text("마커").font(SoriFont.caption).foregroundStyle(SoriColor.secondaryText)
+            Spacer(minLength: 0)
+            markerButton("chevron.left", label: "이전 마커로 (⌥⌘[)") { session.goToPreviousMarker() }
+            markerButton("chevron.right", label: "다음 마커로 (⌥⌘])") { session.goToNextMarker() }
+            markerButton("plus", label: "재생헤드에 마커 추가 (⌥⌘M)") { session.addMarkerAtPlayhead() }
+        }
+        .padding(.horizontal, SoriSpacing.m)
+    }
+
+    private func markerButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
+            .buttonStyle(.borderless)
+            .foregroundStyle(SoriColor.secondaryText)
+            .help(label)
+            .accessibilityLabel(label)
+    }
+
+    // MARK: Drag & drop
+
+    /// Finder files dropped on the timeline (`location` is in viewport coordinates).
+    private func dropAudio(_ urls: [URL], at location: CGPoint) -> Bool {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return false }
+        let target = AudioDrop.target(
+            at: CGPoint(x: location.x + ui.scrollX, y: location.y + ui.scrollY), in: store.project,
+            scale: ui.scale, lanes: LaneLayout(trackHeight: ui.trackHeight, trackCount: store.project.tracks.count),
+            snap: ui.snap, bypassSnap: NSEvent.modifierFlags.contains(.command))
+        let failures = AudioDrop.perform(files, at: target, store: store, engine: engine)
+        if !failures.isEmpty { ui.errorMessage = AudioDrop.failureSummary(failures) }
+        activate()
+        return failures.count < files.count
+    }
+
     // MARK: Scroll & zoom
 
     private func clamp() {
@@ -92,7 +162,7 @@ public struct ArrangeView: View {
 
     /// Point → timeline-viewport coordinates.
     private func timelinePoint(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: p.x - headerWidth, y: p.y - SoriLayout.rulerHeight)
+        CGPoint(x: p.x - headerWidth, y: p.y - SoriLayout.rulerHeight - SoriLayout.markerLaneHeight)
     }
 
     private func handleScroll(_ event: NSEvent, _ p: CGPoint) -> Bool {
@@ -141,5 +211,20 @@ struct TrackHeaderColumn: View {
             }
         }
         .clipped()
+    }
+}
+
+/// Standard Edit-menu items (Cut/Copy/Paste/Delete/Select All) act on regions while the arrange area
+/// is focused. Keys are also handled earlier by `SoriSession.handleKey`; these cover menu clicks.
+private struct EditMenuCommands: ViewModifier {
+    let session: SoriSession
+
+    func body(content: Content) -> some View {
+        content
+            .onCommand(#selector(NSText.cut(_:))) { session.cutSelection() }
+            .onCommand(#selector(NSText.copy(_:))) { session.copySelection() }
+            .onCommand(#selector(NSText.paste(_:))) { session.paste() }
+            .onCommand(#selector(NSText.delete(_:))) { session.deleteSelectionOrMarker() }
+            .onCommand(#selector(NSText.selectAll(_:))) { session.selectAllRegions() }
     }
 }

@@ -4,9 +4,11 @@ import SwiftUI
 /// Lanes, grid and regions in one `Canvas`, plus the pointer gesture that edits them.
 struct TimelineCanvasView: View {
     let store: ProjectStore
+    let engine: any AudioEngineControlling
     let ui: ArrangeViewState
     let interaction: TimelineInteraction
     var onSplit: () -> Void = {}
+    var onActivate: () -> Void = {}
 
     @Environment(\.colorScheme) private var scheme
 
@@ -18,7 +20,8 @@ struct TimelineCanvasView: View {
             origin: CGPoint(x: ui.scrollX, y: ui.scrollY),
             selection: store.selection,
             preview: interaction.preview,
-            palette: ThemePalette(scheme))
+            palette: ThemePalette(scheme),
+            waveforms: ui.waveforms.peaks)
 
         Canvas(opaque: true) { ctx, size in
             var c = ctx
@@ -27,6 +30,9 @@ struct TimelineCanvasView: View {
         .contentShape(Rectangle())
         .gesture(dragGesture)
         .contextMenu { contextMenu }
+        .task(id: WaveformCache.audioFiles(in: store.project)) {
+            ui.waveforms.request(WaveformCache.audioFiles(in: store.project), from: engine)
+        }
         .accessibilityElement()
         .accessibilityLabel("타임라인")
         .accessibilityValue("트랙 \(store.project.tracks.count)개, 선택한 리전 \(store.selection.regionIDs.count)개")
@@ -35,6 +41,7 @@ struct TimelineCanvasView: View {
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { v in
+                onActivate()
                 interaction.changed(start: content(v.startLocation), current: content(v.location), store: store, ui: ui)
             }
             .onEnded { v in
@@ -48,15 +55,17 @@ struct TimelineCanvasView: View {
 
     @ViewBuilder private var contextMenu: some View {
         let ids = store.selection.regionIDs
+        let session = SoriSession(store: store, engine: engine, ui: ui)
+        Button("잘라내기") { session.cutSelection() }.disabled(ids.isEmpty)
+        Button("복사") { session.copySelection() }.disabled(ids.isEmpty)
+        Button("재생헤드에 붙여넣기") { session.paste() }.disabled(!session.canPaste)
+        Button("복제") { session.duplicateSelection() }.disabled(ids.isEmpty)
+        Divider()
         Button("재생헤드에서 자르기") { onSplit() }
         Button("음소거 전환") {
-            store.apply("Mute Regions") { p in
-                for ti in p.tracks.indices {
-                    for ri in p.tracks[ti].regions.indices where ids.contains(p.tracks[ti].regions[ri].id) {
-                        p.tracks[ti].regions[ri].isMuted.toggle()
-                    }
-                }
-            }
+            // Mixed selection → mute all; all muted → unmute all.
+            let allMuted = ids.allSatisfy { store.region(id: $0)?.region.isMuted == true }
+            store.setRegionMuted(ids: ids, !allMuted)
         }
         .disabled(ids.isEmpty)
         Divider()

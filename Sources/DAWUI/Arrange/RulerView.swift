@@ -7,6 +7,7 @@ struct RulerView: View {
     let store: ProjectStore
     let engine: any AudioEngineControlling
     let ui: ArrangeViewState
+    var onActivate: () -> Void = {}
 
     @State private var draft: ClosedRange<Tick>?
     @Environment(\.colorScheme) private var scheme
@@ -79,6 +80,7 @@ struct RulerView: View {
     private var gesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
+                onActivate()
                 guard abs(v.translation.width) >= 3 else { return }
                 draft = cycleRange(v.startLocation.x, v.location.x)
             }

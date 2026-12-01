@@ -13,6 +13,10 @@ struct TransportBar: View {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
                 TransportCluster(session: session, transport: session.engine.transport)
             }
+            HStack(spacing: SoriSpacing.xs) {
+                CountInMenu(store: session.store)
+                InputDeviceButton(session: session)
+            }
             Spacer(minLength: SoriSpacing.l)
             TempoControls(store: session.store)
             panelToggles
@@ -63,21 +67,26 @@ private struct TransportCluster: View {
     private var positionDisplay: some View {
         let ui = session.ui
         let project = session.store.project
-        let text = ui.showsClockTime
+        let countingIn = transport.isCountingIn
+        let text = countingIn ? "카운트인"
+            : ui.showsClockTime
             ? TimeFormat.clock(seconds: project.seconds(at: transport.position))
             : MusicalPosition(tick: transport.position, timeSignature: project.timeSignature).formatted
+        let caption = countingIn ? "\(project.countInBars)마디 후 녹음" : (ui.showsClockTime ? "분:초" : "마디.박.틱")
         return Button { ui.showsClockTime.toggle() } label: {
             VStack(spacing: 0) {
                 Text(text)
                     .font(SoriFont.titleNumber)
-                    .foregroundStyle(transport.isRecording ? SoriColor.record : SoriColor.text)
-                Text(ui.showsClockTime ? "분:초" : "마디.박.틱")
+                    .foregroundStyle(transport.isRecording || countingIn ? SoriColor.record : SoriColor.text)
+                Text(caption)
                     .font(.system(size: 9))
                     .foregroundStyle(SoriColor.secondaryText)
             }
             .frame(width: 118)
             .padding(.vertical, SoriSpacing.xxs)
             .background(RoundedRectangle(cornerRadius: SoriRadius.medium).fill(SoriColor.background))
+            .overlay(RoundedRectangle(cornerRadius: SoriRadius.medium)
+                .strokeBorder(SoriColor.record, lineWidth: countingIn ? 1 : 0))
         }
         .buttonStyle(.plain)
         .help("눌러서 마디/시간 표시 전환")

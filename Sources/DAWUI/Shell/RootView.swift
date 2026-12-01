@@ -59,6 +59,7 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
         .background(EventMonitorView(onKeyDown: { session.handleKey($0) }))
         .environment(ui)
         .focusedSceneValue(\.soriSession, session)
+        .focusedSceneValue(\.soriArrangeFocused, ui.isArrangeFocused)
         .alert("작업을 완료할 수 없습니다", isPresented: Binding(
             get: { ui.errorMessage != nil },
             set: { if !$0 { ui.errorMessage = nil } }
@@ -69,7 +70,12 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
         }
         .overlay(alignment: .bottomLeading) { if ui.isBouncing { bouncingBadge } }
         .onAppear(perform: connectEngine)
-        .onChange(of: ObjectIdentifier(store)) { _, _ in connectEngine() }
+        .onChange(of: ObjectIdentifier(store)) { _, _ in
+            ui.waveforms.reset()
+            ui.selectedMarkerID = nil
+            ui.regionClipboard = RegionClipboard()   // audio file names belong to the old bundle
+            connectEngine()
+        }
     }
 
     /// Feeds project changes to the engine unless the host app already did.
@@ -77,10 +83,13 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
         let engine = engine
         if store.onChange == nil {
             store.onChange = { [weak store] project in
-                engine.load(project: project, bundleURL: store?.bundleURL)
+                guard let store else { return }
+                engine.load(project: project, bundleURL: store.workingBundleURL)
             }
         }
-        engine.load(project: store.project, bundleURL: store.bundleURL)
+        // The working bundle is the staging folder before the first save, so recordings and
+        // imported audio made before saving still resolve (and move into the bundle on save).
+        engine.load(project: store.project, bundleURL: store.workingBundleURL)
     }
 
     private var bouncingBadge: some View {
@@ -110,9 +119,19 @@ struct SoriSessionKey: FocusedValueKey {
     typealias Value = SoriSession
 }
 
+struct SoriArrangeFocusedKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
 extension FocusedValues {
     var soriSession: SoriSession? {
         get { self[SoriSessionKey.self] }
         set { self[SoriSessionKey.self] = newValue }
+    }
+
+    /// True while the arrange area has keyboard focus (region menu items are enabled only then).
+    var soriArrangeFocused: Bool? {
+        get { self[SoriArrangeFocusedKey.self] }
+        set { self[SoriArrangeFocusedKey.self] = newValue }
     }
 }

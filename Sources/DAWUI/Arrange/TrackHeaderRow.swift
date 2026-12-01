@@ -36,9 +36,15 @@ struct TrackHeaderRow: View {
                     TrackToggle(letter: "R", label: "녹음 대기", isOn: track.isRecordArmed, onColor: SoriColor.record) {
                         store.updateTrack(id: track.id, actionName: "Arm Track") { $0.isRecordArmed.toggle() }
                     }
+                    if track.kind == .audio {
+                        TrackToggle(letter: "I", label: "입력 모니터링", isOn: track.isInputMonitored, onColor: SoriColor.positive) {
+                            store.setInputMonitoring(id: track.id, !track.isInputMonitored)
+                        }
+                        .help("입력 모니터링 (녹음 대기 중 입력을 이 트랙으로 들려줌)")
+                    }
                 }
                 if height >= 54 { volumeRow }
-                MeterBar(engine: engine, trackID: track.id).frame(height: 5)
+                meterRow
             }
             .padding(.horizontal, SoriSpacing.m)
             .padding(.vertical, SoriSpacing.s)
@@ -86,6 +92,20 @@ struct TrackHeaderRow: View {
             .accessibilityLabel("트랙 이름")
     }
 
+    /// While an audio track is armed the engine meters its input; the "입력" tag says so.
+    private var meterRow: some View {
+        let showsInput = track.kind == .audio && track.isRecordArmed
+        return HStack(spacing: SoriSpacing.xs) {
+            if showsInput {
+                Text("입력")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(SoriColor.record)
+                    .accessibilityLabel("미터가 입력 레벨을 표시 중")
+            }
+            MeterBar(engine: engine, trackID: track.id).frame(height: 5)
+        }
+    }
+
     private var volumeRow: some View {
         let volume = volumeDraft ?? track.volume
         return HStack(spacing: SoriSpacing.xs) {
@@ -112,7 +132,7 @@ struct TrackHeaderRow: View {
         Menu("색") {
             ForEach(0..<TrackPalette.count, id: \.self) { i in
                 Button(TrackPalette.name(i)) {
-                    store.updateTrack(id: track.id, actionName: "Track Color") { $0.colorIndex = i }
+                    store.setTrackColor(id: track.id, colorIndex: i)
                 }
             }
         }
@@ -128,12 +148,12 @@ struct TrackHeaderRow: View {
         let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { nameDraft = track.name; return }
         guard name != track.name else { return }
-        store.updateTrack(id: track.id, actionName: "Rename Track") { $0.name = name }
+        store.renameTrack(id: track.id, to: name)
     }
 
     private func moveTrack(by delta: Int) {
         guard delta != 0, let from = store.project.tracks.firstIndex(where: { $0.id == track.id }) else { return }
-        store.apply("Move Track") { RegionEdits.moveTrack(&$0, from: from, to: from + delta) }
+        store.moveTrack(id: track.id, to: from + delta)
     }
 }
 

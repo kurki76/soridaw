@@ -33,6 +33,19 @@ public final class ArrangeViewState {
     /// Region the dock should show in its piano roll (set on region double-click).
     public var pianoRollRegionID: UUID?
 
+    /// True while the arrange area (timeline, ruler, marker lane) has keyboard focus.
+    /// Region shortcuts (Delete, ⌘X/⌘C/⌘V/⌘D/⌘A) only act then, so they never steal keys from the piano roll.
+    public var isArrangeFocused = false
+
+    /// Regions captured by ⌘C / ⌘X (a value; not the system pasteboard).
+    public var regionClipboard = RegionClipboard()
+
+    /// Marker picked in the marker lane (rename/delete target).
+    public var selectedMarkerID: UUID?
+
+    /// Waveform envelopes fetched from the engine, keyed by audio file name.
+    let waveforms = WaveformCache()
+
     /// User-facing error to present in an alert.
     public var errorMessage: String?
     public var isBouncing = false
@@ -96,6 +109,8 @@ public final class ArrangeViewState {
             return "녹음 대기(R) 상태인 트랙이 없습니다. 녹음할 트랙의 R 버튼을 켜 주세요."
         case let EngineError.audioFileUnreadable(name):
             return "오디오 파일을 읽을 수 없습니다: \(name)"
+        case let EngineError.inputDeviceUnavailable(name):
+            return "입력 장치를 사용할 수 없습니다: \(name). 연결을 확인하거나 다른 장치를 선택해 주세요."
         case let EngineError.renderFailed(reason):
             return "렌더링에 실패했습니다: \(reason)"
         default:

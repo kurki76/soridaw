@@ -4,7 +4,7 @@ import Foundation
 
 /// What lies under a point in the timeline.
 enum TimelineHit: Equatable {
-    enum Zone: Equatable { case body, leftEdge, rightEdge }
+    enum Zone: Equatable { case body, leftEdge, rightEdge, fadeIn, fadeOut }
     case region(trackIndex: Int, regionID: UUID, zone: Zone)
     case lane(trackIndex: Int)
     case empty
@@ -27,6 +27,9 @@ struct TimelineGeometry {
         for r in project.tracks[ti].regions.reversed() {
             let rect = rect(of: r, trackIndex: ti)
             guard rect.insetBy(dx: -edge / 2, dy: 0).contains(p) else { continue }
+            if let fade = fadeZone(p, region: r, rect: rect, project: project) {
+                return .region(trackIndex: ti, regionID: r.id, zone: fade)
+            }
             // Keep a usable body on very narrow regions.
             let e = min(edge, rect.width / 3)
             if p.x <= rect.minX + e { return .region(trackIndex: ti, regionID: r.id, zone: .leftEdge) }
@@ -34,6 +37,18 @@ struct TimelineGeometry {
             return .region(trackIndex: ti, regionID: r.id, zone: .body)
         }
         return .lane(trackIndex: ti)
+    }
+
+    /// Fade handle under `p` on an audio region's top edge (the nearer one when both are in reach).
+    func fadeZone(_ p: CGPoint, region r: Region, rect: CGRect, project: Project) -> TimelineHit.Zone? {
+        guard case .audio = r.content, rect.width >= FadeGeometry.minRegionWidthForHandles,
+              p.y <= rect.minY + FadeGeometry.handleHitHeight else { return nil }
+        let fades = FadeGeometry(region: r, project: project, scale: scale)
+        let dIn = abs(p.x - fades.fadeInHandleX(in: rect))
+        let dOut = abs(p.x - fades.fadeOutHandleX(in: rect))
+        let reach = FadeGeometry.handleHitRadius
+        guard min(dIn, dOut) <= reach else { return nil }
+        return dIn <= dOut ? .fadeIn : .fadeOut
     }
 
     /// Ids of regions whose rect intersects `rect`.

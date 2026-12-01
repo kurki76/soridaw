@@ -24,10 +24,16 @@ public enum SampleProjects {
         ]
         vocal.isRecordArmed = true
         var guitar = Track(name: "기타", kind: .audio, colorIndex: 5)
-        guitar.regions = [Region(name: "리듬 기타", start: 0, length: bar * 8, content: .audio(file: "gtr.wav", offsetSeconds: 0))]
+        var rhythm = Region(name: "리듬 기타", start: 0, length: bar * 8, content: .audio(file: "gtr.wav", offsetSeconds: 0))
+        rhythm.fadeInSeconds = 1.2
+        rhythm.fadeOutSeconds = 2.4
+        guitar.regions = [rhythm]
         guitar.volume = 0.7
+        vocal.regions[0].fadeInSeconds = 0.4
 
         p.tracks = [keys, bass, lead, vocal, guitar]
+        p.markers = [Marker(name: "인트로", tick: 0), Marker(name: "벌스", tick: bar * 2), Marker(name: "후렴", tick: bar * 6)]
+        p.countInBars = 1
         return p
     }
 
