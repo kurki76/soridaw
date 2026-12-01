@@ -21,41 +21,50 @@ struct InspectorSection<Content: View>: View {
     }
 }
 
-/// Slider over a normalised 0...1 value with a unit readout. Drag edits a draft; release commits once.
+/// Slider over a normalised 0...1 value with a unit readout. Dragging edits the store live;
+/// the whole drag is one undo step.
 struct ParameterSlider: View {
     let label: String
     let normalized: Double
     let format: (Double) -> String
-    let onCommit: (Double) -> Void
+    let edit: LiveEdit<Double>
 
-    @State private var draft: Double?
+    @State private var isEditing = false
     private static let accessibilityStep = 0.05
 
     var body: some View {
-        let shown = draft ?? normalized
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: SoriSpacing.xxs) {
             HStack {
                 Text(label).font(SoriFont.body).foregroundStyle(SoriColor.text)
                 Spacer()
-                Text(format(shown))
+                Text(format(normalized))
                     .font(SoriFont.captionNumber)
-                    .foregroundStyle(draft == nil ? SoriColor.secondaryText : SoriColor.accent)
+                    .foregroundStyle(isEditing ? SoriColor.accent : SoriColor.secondaryText)
             }
-            Slider(value: Binding(get: { draft ?? normalized }, set: { draft = $0 }), in: 0...1) { editing in
-                guard !editing, let value = draft else { return }
-                onCommit(value)
-                draft = nil
+            Slider(value: Binding(get: { normalized }, set: change), in: 0...1) { editing in
+                guard editing != isEditing else { return }
+                isEditing = editing
+                editing ? edit.begin() : edit.end()
             }
             .controlSize(.small)
             .tint(SoriColor.accent)
+            .onDisappear {
+                // Never leave a store gesture open if the inspector switches mid-drag.
+                if isEditing { edit.end(); isEditing = false }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(format(normalized))
         .accessibilityAdjustableAction { direction in
             let step = direction == .increment ? Self.accessibilityStep : -Self.accessibilityStep
-            onCommit(min(1, max(0, normalized + step)))
+            edit.commit(min(1, max(0, normalized + step)))
         }
+    }
+
+    /// Inside a drag the value streams into the open gesture; a set outside one is its own step.
+    private func change(_ value: Double) {
+        if isEditing { edit.change(value) } else { edit.commit(value) }
     }
 }
 

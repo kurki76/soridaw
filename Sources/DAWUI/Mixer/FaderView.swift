@@ -1,22 +1,28 @@
 import AppKit
 import SwiftUI
 
-/// Vertical volume fader with a dB scale. Drag edits a local value; release commits once.
+/// Drag state shared by the fader and pan control: where the drag started and where it is now.
+struct LiveDrag: Equatable {
+    var origin: Double
+    var value: Double
+}
+
+/// Vertical volume fader with a dB scale. Dragging edits the store live (one undo step per drag).
 /// Double-click returns to 0 dB. ⌥-drag for fine control.
 struct FaderView: View {
     let gain: Double
     let label: String
-    let onCommit: (Double) -> Void
+    let edit: LiveEdit<Double>
 
-    /// Live position while dragging; resets automatically if the gesture is cancelled.
-    @GestureState private var dragPosition: Double?
+    /// Fader position while dragging; resets automatically if the gesture is cancelled.
+    @GestureState private var drag: LiveDrag?
     @Environment(\.colorScheme) private var scheme
 
     private static let thumbHeight: CGFloat = 22
     private static let scaleWidth: CGFloat = 22
     private static let fineFactor: Double = 0.25
 
-    private var position: Double { dragPosition ?? MixerMath.faderPosition(forGain: gain) }
+    private var position: Double { drag?.value ?? MixerMath.faderPosition(forGain: gain) }
 
     var body: some View {
         GeometryReader { geo in
@@ -31,7 +37,11 @@ struct FaderView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .gesture(drag(travel: travel))
-            .onTapGesture(count: 2) { onCommit(1) }
+            .onTapGesture(count: 2) { edit.commit(1) }
+        }
+        .onChange(of: drag) { old, new in
+            edit.follow(from: old.map { MixerMath.gain(forFaderPosition: $0.value) },
+                        to: new.map { MixerMath.gain(forFaderPosition: $0.value) })
         }
         .frame(width: Self.scaleWidth + 30)
         .accessibilityElement(children: .ignore)
@@ -41,26 +51,20 @@ struct FaderView: View {
             let db = MixerMath.gainToDB(gain)
             let base = db.isFinite ? db : MixerMath.floorDB
             let next = base + (direction == .increment ? 1 : -1)
-            onCommit(min(MixerMath.maxGain, MixerMath.dbToGain(next)))
+            edit.commit(min(MixerMath.maxGain, MixerMath.dbToGain(next)))
         }
         .help("볼륨 \(MixerMath.formatGain(gain)) dB · 더블클릭하면 0 dB")
     }
 
     private func drag(travel: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 1)
-            .updating($dragPosition) { value, state, _ in
-                state = position(after: value, travel: travel)
+            .updating($drag) { value, state, _ in
+                // The store follows the drag, so the origin is captured once at the start.
+                let origin = state?.origin ?? MixerMath.faderPosition(forGain: gain)
+                let factor = NSEvent.modifierFlags.contains(.option) ? Self.fineFactor : 1
+                let delta = -Double(value.translation.height / travel) * factor
+                state = LiveDrag(origin: origin, value: min(1, max(0, origin + delta)))
             }
-            .onEnded { value in
-                onCommit(MixerMath.gain(forFaderPosition: position(after: value, travel: travel)))
-            }
-    }
-
-    /// The store value does not change during a drag (commit on release), so it is the drag origin.
-    private func position(after value: DragGesture.Value, travel: CGFloat) -> Double {
-        let factor = NSEvent.modifierFlags.contains(.option) ? Self.fineFactor : 1
-        let delta = -Double(value.translation.height / travel) * factor
-        return min(1, max(0, MixerMath.faderPosition(forGain: gain) + delta))
     }
 
     private func scale(height: CGFloat, travel: CGFloat) -> some View {
@@ -93,26 +97,22 @@ struct FaderView: View {
         RoundedRectangle(cornerRadius: SoriRadius.small)
             .fill(ThemePalette(scheme).faderThumb)
             .overlay(Rectangle().fill(SoriColor.text).frame(height: 1.5))
-            .overlay(RoundedRectangle(cornerRadius: SoriRadius.small).stroke(dragPosition == nil ? SoriColor.divider : SoriColor.accent))
+            .overlay(RoundedRectangle(cornerRadius: SoriRadius.small).stroke(drag == nil ? SoriColor.divider : SoriColor.accent))
             .frame(width: 26, height: Self.thumbHeight)
     }
 }
 
-/// Compact horizontal pan control (-1...1). Release commits; double-click centres.
+/// Compact horizontal pan control (-1...1). Dragging edits live; double-click centres.
 struct PanControl: View {
     let pan: Double
     let label: String
-    let onCommit: (Double) -> Void
+    let edit: LiveEdit<Double>
 
-    @GestureState private var dragValue: Double?
+    @GestureState private var drag: LiveDrag?
     @Environment(\.colorScheme) private var scheme
 
     private static let width: CGFloat = 64
-    private var value: Double { dragValue ?? pan }
-
-    private func panValue(after v: DragGesture.Value) -> Double {
-        min(1, max(-1, pan + Double(v.translation.width / (Self.width / 2))))
-    }
+    private var value: Double { drag?.value ?? pan }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -137,15 +137,19 @@ struct PanControl: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 1)
-                .updating($dragValue) { v, state, _ in state = panValue(after: v) }
-                .onEnded { v in onCommit((panValue(after: v) * 100).rounded() / 100) }
+                .updating($drag) { v, state, _ in
+                    let origin = state?.origin ?? pan
+                    let raw = min(1, max(-1, origin + Double(v.translation.width / (Self.width / 2))))
+                    state = LiveDrag(origin: origin, value: (raw * 100).rounded() / 100)
+                }
         )
-        .onTapGesture(count: 2) { onCommit(0) }
+        .onChange(of: drag) { old, new in edit.follow(from: old?.value, to: new?.value) }
+        .onTapGesture(count: 2) { edit.commit(0) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(MixerMath.formatPan(pan))
         .accessibilityAdjustableAction { direction in
-            onCommit(min(1, max(-1, pan + (direction == .increment ? 0.05 : -0.05))))
+            edit.commit(min(1, max(-1, pan + (direction == .increment ? 0.05 : -0.05))))
         }
         .help("팬 \(MixerMath.formatPan(pan)) · 더블클릭하면 가운데")
     }

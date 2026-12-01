@@ -26,15 +26,12 @@ struct ChannelStripView: View {
             .frame(height: MixerMetrics.effectAreaHeight)
             .scrollIndicators(.never)
 
-            PanControl(pan: track.pan, label: "\(track.name) 팬") { value in
-                update("Pan") { $0.pan = value }
-            }
+            PanControl(pan: track.pan, label: "\(track.name) 팬", edit: liveEdit("Pan") { $0.pan = $1 })
             StripToggles(track: track) { name, change in update(name, change) }
 
             HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: track.volume, label: "\(track.name) 볼륨") { gain in
-                    update("Volume") { $0.volume = min(max(gain, 0), MixerMath.maxGain) }
-                }
+                FaderView(gain: track.volume, label: "\(track.name) 볼륨",
+                          edit: liveEdit("Volume") { $0.volume = min(max($1, 0), MixerMath.maxGain) })
                 PolledMeter(engine: engine, trackID: track.id, label: track.name)
             }
             .frame(maxHeight: .infinity)
@@ -79,6 +76,15 @@ struct ChannelStripView: View {
 
     private func update(_ actionName: String, _ change: (inout Track) -> Void) {
         store.updateTrack(id: track.id, actionName: actionName, change)
+    }
+
+    /// Live track edit: every drag step updates the track, the whole drag is one undo step.
+    private func liveEdit(_ actionName: String,
+                          _ assign: @escaping (inout Track, Double) -> Void) -> LiveEdit<Double> {
+        let store = store, id = track.id
+        return .store(store, actionName) { value in
+            store.updateTrack(id: id, actionName: actionName) { assign(&$0, value) }
+        }
     }
 
     private func focusEffect(_ id: UUID) {
@@ -139,7 +145,8 @@ struct MasterStripView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer().frame(height: MixerMetrics.effectAreaHeight)
             HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: store.project.masterVolume, label: "마스터 볼륨") { store.setMasterVolume($0) }
+                FaderView(gain: store.project.masterVolume, label: "마스터 볼륨",
+                          edit: .store(store, "Master Volume") { store.setMasterVolume($0) })
                 PolledMeter(engine: engine, trackID: nil, label: "마스터")
             }
             .frame(maxHeight: .infinity)

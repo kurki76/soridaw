@@ -140,12 +140,13 @@ public struct InspectorView: View {
                 let spec = parameter.spec
                 ParameterSlider(label: spec.label,
                                 normalized: spec.normalized(forValue: parameter.unitValue(in: patch)),
-                                format: spec.format(normalized:)) { n in
+                                format: spec.format(normalized:),
+                                edit: .store(store, "Edit Synth") { n in
                     store.updateTrack(id: track.id, actionName: "Edit Synth") { t in
                         guard let current = t.synth else { return }
                         t.synth = parameter.applying(unitValue: spec.value(forNormalized: n), to: current)
                     }
-                }
+                })
             }
         }
     }
@@ -189,11 +190,12 @@ public struct InspectorView: View {
             ForEach(EffectParameterSpec.specs(for: slot.kind)) { spec in
                 ParameterSlider(label: spec.label,
                                 normalized: EffectParameterSpec.normalized(slot, key: spec.key),
-                                format: spec.format(normalized:)) { n in
+                                format: spec.format(normalized:),
+                                edit: .store(store, "Edit Effect") { n in
                     store.updateTrack(id: track.id, actionName: "Edit Effect") {
                         $0.effects = EffectChainEditing.setting(spec.key, to: n, slot: slot.id, in: $0.effects)
                     }
-                }
+                })
             }
         }
         .opacity(slot.isBypassed ? 0.6 : 1)
