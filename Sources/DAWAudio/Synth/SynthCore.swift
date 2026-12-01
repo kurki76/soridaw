@@ -79,6 +79,7 @@ final class SynthCore: @unchecked Sendable {
             renderVoices(out + cursor, count: chunk.frameOffset - cursor, params: params)
             cursor = chunk.frameOffset
             if chunk.startsAtLoop { releaseSequencedVoices(params: params) }
+            if chunk.startsAtLoop || chunk.startsPlayback { chaseNotes(program: program, at: chunk.timelineStart) }
 
             let chunkEnd = chunk.timelineStart + Int64(chunk.frameCount)
             var index = program.firstEventIndex(atOrAfter: chunk.timelineStart)
@@ -98,6 +99,15 @@ final class SynthCore: @unchecked Sendable {
             cursor = chunk.frameOffset + chunk.frameCount
         }
         renderVoices(out + cursor, count: frameCount - cursor, params: params)
+    }
+
+    /// Starts notes that began before `time` and are still held at it (linear scan, no allocation).
+    private func chaseNotes(program: SynthProgram, at time: Int64) {
+        for index in 0..<program.spanCount {
+            let span = program.spans[index]
+            if span.on >= time { break }
+            if span.off > time { startVoice(pitch: span.pitch, velocity: span.velocity, sequenced: true) }
+        }
     }
 
     private func drainLiveNotes(params: SynthParameters) {

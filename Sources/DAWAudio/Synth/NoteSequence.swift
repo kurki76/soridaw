@@ -35,18 +35,51 @@ enum NoteSequenceBuilder {
 
 /// Immutable synth program handed to the render thread: patch plus sequenced events.
 final class SynthProgram: @unchecked Sendable {
+    /// A sequenced note span, used to resume notes already sounding when playback starts mid-note.
+    struct Span {
+        var on: Int64
+        var off: Int64
+        var pitch: UInt8
+        var velocity: UInt8
+    }
+
     let patch: SynthPatch
     let events: UnsafeMutableBufferPointer<NoteEvent>
     let eventCount: Int
+    let spans: UnsafeMutableBufferPointer<Span>
+    let spanCount: Int
 
     init(patch: SynthPatch, events: [NoteEvent]) {
         self.patch = patch
         self.eventCount = events.count
         self.events = UnsafeMutableBufferPointer<NoteEvent>.allocate(capacity: max(events.count, 1))
         _ = self.events.initialize(from: events)
+        let spans = Self.spans(from: events)
+        spanCount = spans.count
+        self.spans = UnsafeMutableBufferPointer<Span>.allocate(capacity: max(spans.count, 1))
+        _ = self.spans.initialize(from: spans)
     }
 
-    deinit { events.deallocate() }
+    deinit {
+        events.deallocate()
+        spans.deallocate()
+    }
+
+    /// Pairs each note-on with the next note-off of the same pitch.
+    private static func spans(from events: [NoteEvent]) -> [Span] {
+        var open: [UInt8: [Int]] = [:]
+        var spans: [Span] = []
+        for event in events {
+            if event.isOn {
+                open[event.pitch, default: []].append(spans.count)
+                spans.append(Span(on: event.time, off: .max, pitch: event.pitch, velocity: event.velocity))
+            } else if var indices = open[event.pitch], !indices.isEmpty {
+                spans[indices.removeFirst()].off = event.time
+                open[event.pitch] = indices
+            }
+        }
+        return spans
+    }
 
     /// First index whose time is >= `time`. Allocation free.
     @inline(__always)
