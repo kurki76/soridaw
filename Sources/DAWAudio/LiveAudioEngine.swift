@@ -214,10 +214,25 @@ public final class LiveAudioEngine: AudioEngineControlling {
     }
 
     public func bounce(to url: URL, from start: Tick, to end: Tick) async throws {
+        try await bounce(to: url, from: start, to: end, format: .wav(bitDepth: 24), normalize: false)
+    }
+
+    public func bounce(to url: URL, from start: Tick, to end: Tick, format: ExportFormat, normalize: Bool) async throws {
         let project = graph.project
         let bundleURL = graph.bundleURL
         try await Task.detached(priority: .userInitiated) {
-            try OfflineRenderer.bounce(project: project, bundleURL: bundleURL, to: url, from: start, to: end)
+            try Exporter.bounce(project: project, bundleURL: bundleURL, to: url, from: start, to: end,
+                                format: format, normalize: normalize)
+        }.value
+    }
+
+    public func bounceStems(to folder: URL, trackIDs: [UUID], from start: Tick, to end: Tick,
+                            format: ExportFormat) async throws -> [UUID: URL] {
+        let project = graph.project
+        let bundleURL = graph.bundleURL
+        return try await Task.detached(priority: .userInitiated) {
+            try Exporter.stems(project: project, bundleURL: bundleURL, folder: folder, trackIDs: trackIDs,
+                               from: start, to: end, format: format)
         }.value
     }
 

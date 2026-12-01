@@ -98,7 +98,7 @@ final class OfflineRenderer {
         return output
     }
 
-    /// 24-bit PCM WAV settings.
+    /// 24-bit PCM WAV settings (recorded takes).
     static func wavSettings(sampleRate: Double, channels: Int) -> [String: Any] {
         [AVFormatIDKey: kAudioFormatLinearPCM,
          AVSampleRateKey: sampleRate,
@@ -111,21 +111,7 @@ final class OfflineRenderer {
 
     /// Bounces the tick range (no metronome, no cycle) to a 24-bit WAV file.
     static func bounce(project: Project, bundleURL: URL?, to url: URL, from start: Tick, to end: Tick) throws {
-        guard end > start else { throw EngineError.renderFailed("Bounce range is empty") }
-        let renderer = try OfflineRenderer(project: project, bundleURL: bundleURL)
-        let format = renderer.engine.manualRenderingFormat
-        try? FileManager.default.removeItem(at: url)
-        do {
-            let file = try AVAudioFile(forWriting: url,
-                                       settings: wavSettings(sampleRate: format.sampleRate, channels: Int(format.channelCount)),
-                                       commonFormat: .pcmFormatFloat32, interleaved: false)
-            try renderer.render(from: start, to: end) { try file.write(from: $0) }
-        } catch let error as EngineError {
-            try? FileManager.default.removeItem(at: url)
-            throw error
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            throw EngineError.renderFailed(error.localizedDescription)
-        }
+        try Exporter.bounce(project: project, bundleURL: bundleURL, to: url, from: start, to: end,
+                            format: .wav(bitDepth: 24), normalize: false)
     }
 }
