@@ -48,8 +48,10 @@ public struct InspectorView: View {
                         effectsSection(track)
                     }
                 }
+            } else if let bus = EditorFocus.shared.inspectedBus(in: store) {
+                BusInspectorView(store: store, bus: bus)
             } else {
-                EditorPlaceholder(symbol: "sidebar.right", message: "트랙이나 리전을 선택하세요")
+                EditorPlaceholder(symbol: "sidebar.right", message: "트랙이나 리전, 버스를 선택하세요")
             }
         }
         .frame(minWidth: 220)
@@ -167,51 +169,9 @@ public struct InspectorView: View {
     // MARK: Effects
 
     private func effectsSection(_ track: Track) -> some View {
-        let focus = EditorFocus.shared
-        let focused = focus.focusedSlot(in: track)
-        return InspectorSection(title: "이펙트") {
-            if track.effects.isEmpty {
-                Text("믹서에서 이펙트를 추가하세요")
-                    .font(SoriFont.body)
-                    .foregroundStyle(SoriColor.secondaryText)
-            } else {
-                Picker("편집할 이펙트", selection: Binding(get: { focused?.id }, set: { focus.effectSlotID = $0 })) {
-                    Text("선택 안 함").tag(UUID?.none)
-                    ForEach(Array(track.effects.enumerated()), id: \.element.id) { index, slot in
-                        Text("\(index + 1). \(slot.kind.displayName)").tag(UUID?.some(slot.id))
-                    }
-                }
-                .controlSize(.small)
-                .accessibilityLabel("편집할 이펙트")
-            }
-            if let slot = focused { effectEditor(slot, track: track) }
+        EffectEditorSection(store: store, effects: track.effects) { name, change in
+            store.updateTrack(id: track.id, actionName: name) { $0.effects = change($0.effects) }
         }
-    }
-
-    private func effectEditor(_ slot: EffectSlot, track: Track) -> some View {
-        VStack(alignment: .leading, spacing: SoriSpacing.m) {
-            Toggle("우회", isOn: Binding(get: { slot.isBypassed }, set: { _ in
-                store.updateTrack(id: track.id, actionName: "Bypass Effect") {
-                    $0.effects = EffectChainEditing.togglingBypass(slot.id, in: $0.effects)
-                }
-            }))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .font(SoriFont.body)
-            .accessibilityLabel("\(slot.kind.displayName) 우회")
-
-            ForEach(EffectParameterSpec.specs(for: slot.kind)) { spec in
-                ParameterSlider(label: spec.label,
-                                normalized: EffectParameterSpec.normalized(slot, key: spec.key),
-                                format: spec.format(normalized:),
-                                edit: .store(store, "Edit Effect") { n in
-                    store.updateTrack(id: track.id, actionName: "Edit Effect") {
-                        $0.effects = EffectChainEditing.setting(spec.key, to: n, slot: slot.id, in: $0.effects)
-                    }
-                })
-            }
-        }
-        .opacity(slot.isBypassed ? 0.6 : 1)
     }
 }
 

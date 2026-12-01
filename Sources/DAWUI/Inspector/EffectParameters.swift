@@ -49,7 +49,9 @@ struct EffectParameterSpec: Identifiable, Equatable {
             let value = r == 0 ? 0 : r
             return value > 0 ? String(format: "+%.1f dB", value) : String(format: "%.1f dB", value)
         case .hertz:
-            return v >= 1000 ? String(format: "%.2f kHz", v / 1000) : String(format: "%.0f Hz", v)
+            // Sub-10 Hz values (chorus rate) need decimals, audio-band values do not.
+            return v >= 1000 ? String(format: "%.2f kHz", v / 1000)
+                : v < 10 ? String(format: "%.2f Hz", v) : String(format: "%.0f Hz", v)
         case .milliseconds:
             return v >= 1000 ? String(format: "%.2f s", v / 1000)
                 : v < 10 ? String(format: "%.1f ms", v) : String(format: "%.0f ms", v)
@@ -105,7 +107,7 @@ extension EffectParameterSpec {
                 .init(key: "output", label: "출력", unit: .decibels, range: -24...6, curve: .linear, defaultValue: 0.8),
             ]
         case .chorus:
-            // Lead: rows from the ARCHITECTURE.md contract v3 table. TODO(M3, editors-ui): review labels/UI.
+            // Contract v3 rows (docs/ARCHITECTURE.md effect table).
             return [
                 .init(key: "rate", label: "속도", unit: .hertz, range: 0.05...5, curve: .logarithmic, defaultValue: 0.4),
                 .init(key: "depth", label: "깊이", unit: .percent, range: 0...1, curve: .linear, defaultValue: 0.5),
@@ -113,13 +115,13 @@ extension EffectParameterSpec {
             ]
         case .limiter:
             return [
-                .init(key: "ceiling", label: "최대 레벨", unit: .decibels, range: -12...0, curve: .linear, defaultValue: 0.9),
+                .init(key: "ceiling", label: "최대 레벨 (실링)", unit: .decibels, range: -12...0, curve: .linear, defaultValue: 0.9),
                 .init(key: "release", label: "릴리스", unit: .milliseconds, range: 10...1000, curve: .logarithmic,
                       defaultValue: 0.3),
             ]
         case .gate:
             return [
-                .init(key: "threshold", label: "스레숄드", unit: .decibels, range: -80...0, curve: .linear, defaultValue: 0.4),
+                .init(key: "threshold", label: "열림 레벨 (스레숄드)", unit: .decibels, range: -80...0, curve: .linear, defaultValue: 0.4),
                 .init(key: "attack", label: "어택", unit: .milliseconds, range: 0.1...50, curve: .logarithmic,
                       defaultValue: 0.3),
                 .init(key: "release", label: "릴리스", unit: .milliseconds, range: 10...2000, curve: .logarithmic,
