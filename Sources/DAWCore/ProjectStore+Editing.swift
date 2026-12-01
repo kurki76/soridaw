@@ -77,11 +77,12 @@ extension ProjectStore {
     }
 
     /// Shifts several regions in time by `delta` ticks (as one step). The whole group is clamped
-    /// so the earliest region does not go before tick 0.
+    /// so it stays within 0...maxTimelineTick.
     public func moveRegions(ids: Set<UUID>, by delta: Tick) {
         let found = ids.compactMap { region(id: $0)?.region }
         guard let earliest = found.map(\.start).min() else { return }
-        let d = max(delta, -earliest)
+        let latest = found.map(\.start).max() ?? earliest
+        let d = min(max(delta, -earliest), maxTimelineTick - latest)
         guard d != 0 else { return }
         apply("Move Regions", overlapWinners: Set(found.map(\.id))) { p in
             for ti in p.tracks.indices {

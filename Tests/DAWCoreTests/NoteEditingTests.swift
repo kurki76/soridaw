@@ -141,4 +141,15 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertEqual(s.region(id: audio.id)?.region.content, audio.content)
         XCTAssertEqual(Fixture.notes(of: s, midi.id), notes)
     }
+
+    func testHugeDeltasClampInsteadOfTrapping() {
+        let n = MIDINote(pitch: 60, start: 10, length: 10)
+        let (s, r) = setUp(notes: [n])
+        s.moveNotes(ids: [n.id], inRegion: r, by: Tick.max)
+        XCTAssertEqual(Fixture.notes(of: s, r).first?.start, maxTimelineTick)
+        s.moveNotes(ids: [n.id], inRegion: r, by: Tick.min)
+        XCTAssertEqual(Fixture.notes(of: s, r).first?.start, 0)
+        s.resizeNotes(ids: [n.id], inRegion: r, by: Tick.max)
+        XCTAssertEqual(Fixture.notes(of: s, r).first?.length, maxTimelineTick)
+    }
 }

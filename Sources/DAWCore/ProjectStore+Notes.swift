@@ -36,7 +36,7 @@ extension ProjectStore {
     /// Moves notes in time and pitch. Each note is clamped individually (start ≥ 0, pitch 0...127).
     public func moveNotes(ids: Set<UUID>, inRegion regionID: UUID, by ticks: Tick, pitch semitones: Int = 0) {
         editNotes(regionID: regionID, ids: ids, actionName: "Move Notes") { n in
-            n.start = max(0, n.start + ticks)
+            n.start = n.start.saturatingAdding(ticks)
             n.pitch = UInt8(Self.clamp(Int(n.pitch) + semitones, MIDINote.pitchRange))
         }
     }
@@ -48,7 +48,7 @@ extension ProjectStore {
 
     /// Changes lengths by `delta` ticks (minimum 1 tick).
     public func resizeNotes(ids: Set<UUID>, inRegion regionID: UUID, by delta: Tick) {
-        editNotes(regionID: regionID, ids: ids, actionName: "Note Length") { $0.length = max(1, $0.length + delta) }
+        editNotes(regionID: regionID, ids: ids, actionName: "Note Length") { $0.length = $0.length.saturatingAdding(delta) }
     }
 
     /// Sets velocity, clamped to 1...127.
@@ -82,7 +82,7 @@ extension ProjectStore {
     }
 
     /// Generic batch edit: applies `change` to the selected notes (nil = all) of a MIDI region.
-    /// Results are sanitized (pitch/velocity ranges, start ≥ 0, length ≥ 1).
+    /// Results are sanitized (pitch/velocity ranges, start/length within 0/1...maxTimelineTick).
     public func editNotes(regionID: UUID, ids: Set<UUID>?, actionName: String, _ change: (inout MIDINote) -> Void) {
         mutateRegion(id: regionID, actionName: actionName) { r in
             guard case let .midi(notes) = r.content else { return }
@@ -97,8 +97,8 @@ extension ProjectStore {
 
     static func sanitized(_ note: MIDINote) -> MIDINote {
         var n = note
-        n.start = max(0, n.start)
-        n.length = max(1, n.length)
+        n.start = clampTimeline(n.start)
+        n.length = min(max(1, n.length), maxTimelineTick)
         n.pitch = UInt8(clamp(Int(n.pitch), MIDINote.pitchRange))
         n.velocity = UInt8(clamp(Int(n.velocity), MIDINote.velocityRange))
         return n

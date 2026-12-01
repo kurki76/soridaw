@@ -32,6 +32,8 @@ extension ProjectStore {
     // MARK: Save
 
     func writeBundle(to url: URL) throws {
+        // Saving mid-drag would write the project without its deferred overlap trimming.
+        while isInGesture { endGesture() }
         guard url.isFileURL else { throw ProjectStoreError.notAFileURL(url.absoluteString) }
         let fm = FileManager.default
         let audioDir = url.appendingPathComponent(Self.audioFolderName, isDirectory: true)
@@ -41,14 +43,17 @@ extension ProjectStore {
             throw ProjectStoreError.fileOperationFailed("could not create \(audioDir.path): \(error.localizedDescription)")
         }
 
-        if let staging = stagingBundleURL, staging.standardizedFileURL != url.standardizedFileURL {
-            try moveContents(of: staging.appendingPathComponent(Self.audioFolderName), to: audioDir)
+        // Carry audio over by copying; sources are removed only after the save succeeded.
+        // Name clashes with different contents get a unique name and the regions are rewritten.
+        var renames: [String: String] = [:]
+        for source in [stagingBundleURL, bundleURL].compactMap({ $0 })
+        where source.standardizedFileURL != url.standardizedFileURL {
+            let found = try copyAudioFolder(from: source.appendingPathComponent(Self.audioFolderName), to: audioDir)
+            renames.merge(found) { first, _ in first }
         }
-        if let previous = bundleURL, previous.standardizedFileURL != url.standardizedFileURL {
-            try copyReferencedAudio(from: previous.appendingPathComponent(Self.audioFolderName), to: audioDir)
-        }
+        let saved = renames.isEmpty ? project : Self.renamingAudioFiles(in: project, renames)
 
-        var toWrite = project
+        var toWrite = saved
         toWrite.formatVersion = Self.supportedFormatVersion
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -63,38 +68,46 @@ extension ProjectStore {
             stagingBundleURL = nil
         }
         bundleURL = url
-        missingAudioFiles = Self.missingAudio(in: project, audioDir: audioDir)
+        if saved != project { replaceProjectWithoutUndo(saved) }
+        missingAudioFiles = Self.missingAudio(in: saved, audioDir: audioDir)
     }
 
-    /// Moves every file from the staging audio folder (a missing folder is fine).
-    private func moveContents(of source: URL, to destination: URL) throws {
+    /// Copies every file of `source` into `destination` (a missing source is fine). Identical files
+    /// already present are skipped; different ones are copied under a unique name.
+    /// The whole folder is copied (not just files the project references) so audio that only the
+    /// undo history refers to survives "Save As".
+    /// - Returns: renamed files, old name → new name.
+    private func copyAudioFolder(from source: URL, to destination: URL) throws -> [String: String] {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: source.path) else { return }
-        for name in names {
-            let dst = destination.appendingPathComponent(name)
-            if fm.fileExists(atPath: dst.path) { continue }
-            do {
-                try fm.moveItem(at: source.appendingPathComponent(name), to: dst)
-            } catch {
-                throw ProjectStoreError.fileOperationFailed("could not move \(name): \(error.localizedDescription)")
+        guard let names = try? fm.contentsOfDirectory(atPath: source.path) else { return [:] }
+        var renames: [String: String] = [:]
+        for name in names.sorted() {
+            let src = source.appendingPathComponent(name)
+            var target = name
+            if fm.fileExists(atPath: destination.appendingPathComponent(name).path) {
+                if fm.contentsEqual(atPath: src.path, andPath: destination.appendingPathComponent(name).path) { continue }
+                target = Self.uniqueFileName(name) { fm.fileExists(atPath: destination.appendingPathComponent($0).path) }
+                renames[name] = target
             }
-        }
-    }
-
-    /// "Save As": copies audio the project references from the old bundle. Missing sources
-    /// are skipped and reported through `missingAudioFiles`.
-    private func copyReferencedAudio(from source: URL, to destination: URL) throws {
-        let fm = FileManager.default
-        for name in Self.referencedAudioFiles(in: project) {
-            let src = source.appendingPathComponent(name), dst = destination.appendingPathComponent(name)
-            guard fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) else { continue }
             do {
-                try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fm.copyItem(at: src, to: dst)
+                try fm.copyItem(at: src, to: destination.appendingPathComponent(target))
             } catch {
                 throw ProjectStoreError.fileOperationFailed("could not copy \(name): \(error.localizedDescription)")
             }
         }
+        return renames
+    }
+
+    static func renamingAudioFiles(in project: Project, _ renames: [String: String]) -> Project {
+        var p = project
+        for ti in p.tracks.indices {
+            for ri in p.tracks[ti].regions.indices {
+                if case let .audio(file, offset) = p.tracks[ti].regions[ri].content, let new = renames[file] {
+                    p.tracks[ti].regions[ri].content = .audio(file: new, offsetSeconds: offset)
+                }
+            }
+        }
+        return p
     }
 
     // MARK: Open
@@ -166,9 +179,15 @@ extension ProjectStore {
         return out
     }
 
+    /// Unsafe names (paths escaping `audio/`) are always reported missing and never touched.
     static func missingAudio(in project: Project, audioDir: URL) -> [String] {
         referencedAudioFiles(in: project).filter {
-            !FileManager.default.fileExists(atPath: audioDir.appendingPathComponent($0).path)
+            !isSafeAudioFileName($0) || !FileManager.default.fileExists(atPath: audioDir.appendingPathComponent($0).path)
         }
+    }
+
+    /// A plain file name inside `audio/`: no separators, no "..", not hidden, not empty.
+    static func isSafeAudioFileName(_ name: String) -> Bool {
+        !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") && !name.contains("\\") && !name.contains("\0")
     }
 }

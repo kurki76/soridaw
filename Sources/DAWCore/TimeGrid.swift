@@ -53,14 +53,32 @@ public func snap(_ tick: Tick, grid: Grid, mode: SnapMode = .nearest) -> Tick {
 /// Snaps a tick to an arbitrary positive step. A non-positive step returns the tick unchanged.
 public func snap(_ tick: Tick, step: Tick, mode: SnapMode = .nearest) -> Tick {
     guard step > 0 else { return tick }
-    let lower = floorDiv(tick, step) * step
+    let lower = floorDiv(tick, step).saturatingMultiplied(by: step)
     switch mode {
     case .floor:
         return lower
     case .ceiling:
-        return lower == tick ? tick : lower + step
+        return lower == tick ? tick : lower.saturatingAdding(step)
     case .nearest:
-        return tick - lower >= step - (tick - lower) ? lower + step : lower
+        return tick - lower >= step - (tick - lower) ? lower.saturatingAdding(step) : lower
+    }
+}
+
+/// Latest position edits may produce (~1.1e12 ticks, far beyond any song). Keeping positions and
+/// lengths below this keeps sums such as `start + length` free of overflow.
+public let maxTimelineTick: Tick = 1 << 40
+
+/// Clamps a position into 0...maxTimelineTick.
+public func clampTimeline(_ tick: Tick) -> Tick { min(max(tick, 0), maxTimelineTick) }
+
+extension Tick {
+    func saturatingAdding(_ other: Tick) -> Tick {
+        let (r, overflow) = addingReportingOverflow(other)
+        return overflow ? (other > 0 ? .max : .min) : r
+    }
+    func saturatingMultiplied(by other: Tick) -> Tick {
+        let (r, overflow) = multipliedReportingOverflow(by: other)
+        return overflow ? ((self < 0) != (other < 0) ? .min : .max) : r
     }
 }
 
@@ -119,7 +137,9 @@ public extension TimeSignature {
     }
 
     /// Converts an absolute tick to bar.beat.tick. Negative ticks yield bars below 1.
-    func position(at tick: Tick) -> BarBeatTick {
+    /// Input is clamped to ±maxTimelineTick.
+    func position(at rawTick: Tick) -> BarBeatTick {
+        let tick = min(max(rawTick, -maxTimelineTick), maxTimelineTick)
         let barIndex = floorDiv(tick, ticksPerBar)
         let inBar = tick - barIndex * ticksPerBar
         let beatIndex = inBar / ticksPerBeat
@@ -127,9 +147,11 @@ public extension TimeSignature {
     }
 
     /// Converts bar.beat.tick to an absolute tick. Out-of-range beats/ticks carry over
-    /// arithmetically (bar 1 beat 5 in 4/4 equals bar 2 beat 1).
+    /// arithmetically (bar 1 beat 5 in 4/4 equals bar 2 beat 1). Saturates instead of overflowing.
     func tick(at position: BarBeatTick) -> Tick {
-        Tick(position.bar - 1) * ticksPerBar + Tick(position.beat - 1) * ticksPerBeat + position.tick
+        let bars = Tick(position.bar).saturatingAdding(-1).saturatingMultiplied(by: ticksPerBar)
+        let beats = Tick(position.beat).saturatingAdding(-1).saturatingMultiplied(by: ticksPerBeat)
+        return bars.saturatingAdding(beats).saturatingAdding(position.tick)
     }
 }
 

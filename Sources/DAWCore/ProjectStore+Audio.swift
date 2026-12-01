@@ -3,6 +3,9 @@ import Foundation
 // Audio import: copies the file into `<workingBundleURL>/audio/` and adds a region.
 
 extension ProjectStore {
+    /// Longest file accepted by `importAudio` (24 h); guards tick conversion against absurd headers.
+    public static let maxImportDurationSeconds: Double = 24 * 60 * 60
+
     /// Imports an audio file, reading its length from the header (WAV/AIFF/CAF PCM).
     /// Use the `durationSeconds:` overload for formats `AudioFileInfo` cannot read.
     /// - Returns: the new region's id.
@@ -22,12 +25,12 @@ extension ProjectStore {
     public func importAudio(from url: URL, toTrack trackID: UUID, at tick: Tick,
                             durationSeconds: Double) throws -> UUID {
         try validateImport(url, trackID: trackID)
-        guard durationSeconds.isFinite, durationSeconds > 0 else {
+        guard durationSeconds.isFinite, durationSeconds > 0, durationSeconds <= Self.maxImportDurationSeconds else {
             throw ProjectStoreError.invalidDuration(durationSeconds)
         }
         let fileName = try copyIntoAudioFolder(url)
         let region = Region(name: url.deletingPathExtension().lastPathComponent,
-                            start: max(0, tick),
+                            start: clampTimeline(tick),
                             length: max(1, project.tick(at: durationSeconds)),
                             content: .audio(file: fileName, offsetSeconds: 0))
         addRegion(region, toTrack: trackID)

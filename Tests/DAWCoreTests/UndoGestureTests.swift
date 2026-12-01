@@ -186,4 +186,18 @@ final class UndoGestureTests: XCTestCase {
         XCTAssertEqual(s.region(id: a.id)?.region.length, 480)
         XCTAssertEqual(s.undoManager.undoActionName, "Nudge")
     }
+
+    func testDirectUndoManagerUndoDuringGestureAbandonsGesture() {
+        let (s, _, inst) = Fixture.store()
+        s.renameTrack(id: inst, to: "First")
+        s.beginGesture("Drag")
+        s.renameTrack(id: inst, to: "Dragging")
+        s.undoManager.undo() // bypasses store.undo()
+        XCTAssertFalse(s.isInGesture)
+        XCTAssertEqual(s.track(id: inst)?.name, "Inst 1")
+        s.endGesture() // stale; must not clobber
+        XCTAssertEqual(s.track(id: inst)?.name, "Inst 1")
+        s.redo()
+        XCTAssertEqual(s.track(id: inst)?.name, "First")
+    }
 }

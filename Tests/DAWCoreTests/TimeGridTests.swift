@@ -128,4 +128,21 @@ final class TimeGridTests: XCTestCase {
         XCTAssertLessThan(BarBeatTick(bar: 2, beat: 1, tick: 1), BarBeatTick(bar: 2, beat: 2))
         XCTAssertFalse(BarBeatTick(bar: 2) < BarBeatTick(bar: 2))
     }
+
+    func testOverflowSaturatesInsteadOfTrapping() {
+        let ts = TimeSignature()
+        let huge = BarBeatTick("9223372036854775807.1")!
+        XCTAssertEqual(ts.tick(at: huge), Tick.max)
+        XCTAssertEqual(ts.tick(at: BarBeatTick(bar: Int.min, beat: Int.min, tick: Tick.min)), Tick.min)
+        XCTAssertEqual(ts.position(at: Tick.max), ts.position(at: maxTimelineTick))
+        XCTAssertEqual(ts.position(at: Tick.min), ts.position(at: -maxTimelineTick))
+        XCTAssertEqual(snap(Tick.max, grid: .quarter, mode: .ceiling), Tick.max)
+        XCTAssertEqual(snap(Tick.max - 1, grid: .quarter), Tick.max - 127)
+        XCTAssertEqual(snap(Tick.min, grid: .whole, mode: .floor), Tick.min)
+        XCTAssertEqual(Tick(5).saturatingAdding(-Tick.max), 5 - Tick.max)
+        XCTAssertEqual(Tick.min.saturatingAdding(-1), Tick.min)
+        XCTAssertEqual(Tick.max.saturatingMultiplied(by: -2), Tick.min)
+        XCTAssertEqual(clampTimeline(-1), 0)
+        XCTAssertEqual(clampTimeline(Tick.max), maxTimelineTick)
+    }
 }

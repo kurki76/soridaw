@@ -85,10 +85,27 @@ public final class ProjectStore {
         if needsGroup { undoManager.beginUndoGrouping() }
         let current = project
         undoManager.registerUndo(withTarget: self) { store in
-            MainActor.assumeIsolated { store.commit(old, undoTo: current, actionName: actionName) }
+            MainActor.assumeIsolated {
+                // Undo via `undoManager` directly while dragging: the gesture's baseline is stale.
+                store.abandonGesture()
+                store.commit(old, undoTo: current, actionName: actionName)
+            }
         }
         undoManager.setActionName(actionName)
         if needsGroup { undoManager.endUndoGrouping() }
+    }
+
+    /// Replaces the project outside the undo history (bookkeeping such as renamed audio files).
+    func replaceProjectWithoutUndo(_ new: Project) {
+        guard new != project else { return }
+        project = new
+        pruneSelection()
+        onChange?(new)
+    }
+
+    private func abandonGesture() {
+        gesture = nil
+        pendingOverlapWinners = []
     }
 
     static func resolvingOverlaps(in project: Project, winners: Set<UUID>) -> Project {
@@ -222,7 +239,7 @@ public final class ProjectStore {
                   let dst = p.tracks.firstIndex(where: { $0.id == trackID }),
                   let ri = p.tracks[src].regions.firstIndex(where: { $0.id == id }) else { return }
             var r = p.tracks[src].regions[ri]
-            r.start = max(0, start)
+            r.start = clampTimeline(start)
             if src == dst || p.tracks[src].kind != p.tracks[dst].kind {
                 p.tracks[src].regions[ri] = r
             } else {
@@ -234,7 +251,7 @@ public final class ProjectStore {
 
     public func resizeRegion(id: UUID, start: Tick, length: Tick) {
         mutateRegion(id: id, actionName: "Resize Region", resolveOverlaps: true) { r in
-            r.start = max(0, start); r.length = max(1, length)
+            r.start = clampTimeline(start); r.length = min(max(1, length), maxTimelineTick)
         }
     }
 

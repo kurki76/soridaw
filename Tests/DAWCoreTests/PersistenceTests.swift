@@ -236,7 +236,7 @@ final class PersistenceTests: XCTestCase {
         let second = dir.appendingPathComponent("B.soridaw")
         try s.save(to: second)
         let copied = try fm.contentsOfDirectory(atPath: second.appendingPathComponent("audio").path).sorted()
-        XCTAssertEqual(copied, ["One.wav"], "only referenced, existing files are copied")
+        XCTAssertEqual(copied, ["One.wav", "Unused.wav"], "whole folder copied (undo history may need it)")
         XCTAssertTrue(fm.fileExists(atPath: first.appendingPathComponent("audio/One.wav").path), "old bundle intact")
         XCTAssertEqual(s.missingAudioFiles, ["Two.wav", "Gone.wav"])
         XCTAssertEqual(try ProjectStore.open(second).missingAudioFiles, ["Two.wav", "Gone.wav"])
@@ -246,15 +246,100 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(s.bundleURL, second)
     }
 
-    func testStagedFileDoesNotOverwriteExistingBundleFile() throws {
+    func testStagedFileClashGetsUniqueNameAndRegionIsRewritten() throws {
         let bundle = dir.appendingPathComponent("Existing.soridaw")
         try fm.createDirectory(at: bundle.appendingPathComponent("audio"), withIntermediateDirectories: true)
         let marker = Data("keep".utf8)
         try marker.write(to: bundle.appendingPathComponent("audio/Take.wav"))
         let (s, a, _) = Fixture.store()
-        _ = try s.importAudio(from: try sourceWAV(), toTrack: a, at: 0)
+        var notified: Project?
+        s.onChange = { notified = $0 }
+        let id = try s.importAudio(from: try sourceWAV(), toTrack: a, at: 0)
         try s.save(to: bundle)
-        XCTAssertEqual(fm.contents(atPath: bundle.appendingPathComponent("audio/Take.wav").path), marker)
+        XCTAssertEqual(fm.contents(atPath: bundle.appendingPathComponent("audio/Take.wav").path), marker, "not overwritten")
+        XCTAssertEqual(s.region(id: id)?.region.content, .audio(file: "Take 2.wav", offsetSeconds: 0))
+        XCTAssertEqual(notified, s.project, "engine told about the rename")
+        XCTAssertEqual(try ProjectStore.open(bundle).project, s.project)
+        XCTAssertEqual(s.missingAudioFiles, [])
+    }
+
+    func testIdenticalFileAlreadyInDestinationIsNotDuplicated() throws {
+        let (s, a, _) = Fixture.store()
+        let first = dir.appendingPathComponent("A.soridaw")
+        try s.save(to: first)
+        _ = try s.importAudio(from: try sourceWAV(), toTrack: a, at: 0)
+        let second = dir.appendingPathComponent("B.soridaw")
+        try fm.createDirectory(at: second.appendingPathComponent("audio"), withIntermediateDirectories: true)
+        try fm.copyItem(at: first.appendingPathComponent("audio/Take.wav"), to: second.appendingPathComponent("audio/Take.wav"))
+        let before = s.project
+        try s.save(to: second)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: second.appendingPathComponent("audio").path), ["Take.wav"])
+        XCTAssertEqual(s.project, before)
+    }
+
+    func testFailedSaveKeepsStagedAudio() throws {
+        let (s, a, _) = Fixture.store()
+        _ = try s.importAudio(from: try sourceWAV(), toTrack: a, at: 0)
+        let staged = s.audioDirectoryURL.appendingPathComponent("Take.wav")
+        let b = dir.appendingPathComponent("D.soridaw")
+        try fm.createDirectory(at: b.appendingPathComponent("project.json/inner"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try s.save(to: b))
+        XCTAssertNil(s.bundleURL)
+        XCTAssertTrue(fm.fileExists(atPath: staged.path), "staging intact after failure")
+        XCTAssertNotEqual(s.workingBundleURL, b)
+    }
+
+    func testCopyFailureIsReported() throws {
+        let (s, a, _) = Fixture.store()
+        _ = try s.importAudio(from: try sourceWAV(), toTrack: a, at: 0)
+        // Unreadable staged entry: a dangling symlink cannot be copied.
+        try fm.createSymbolicLink(atPath: s.audioDirectoryURL.appendingPathComponent("broken.wav").path,
+                                  withDestinationPath: "/nonexistent/\(UUID())")
+        let b = dir.appendingPathComponent("E.soridaw")
+        try fm.createDirectory(at: b.appendingPathComponent("audio"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: b.appendingPathComponent("audio/broken.wav").path,
+                                  withDestinationPath: "/nonexistent/other")
+        XCTAssertThrowsError(try s.save(to: b)) {
+            guard case .fileOperationFailed? = $0 as? ProjectStoreError else { return XCTFail("\($0)") }
+        }
+    }
+
+    func testUnsafeAudioNamesAreNeverResolved() throws {
+        XCTAssertTrue(ProjectStore.isSafeAudioFileName("Take 2.wav"))
+        for bad in ["", ".hidden", "..", "../x.wav", "a/b.wav", "a\\b.wav", "a\0b"] {
+            XCTAssertFalse(ProjectStore.isSafeAudioFileName(bad), bad)
+        }
+        // A project pointing outside its bundle reports the file missing even if it exists.
+        let outside = dir.appendingPathComponent("secret.wav")
+        try Data("x".utf8).write(to: outside)
+        let (s, a, _) = Fixture.store()
+        s.addRegion(Fixture.audio(start: 0, length: 10, file: "../../secret.wav"), toTrack: a)
+        let b = dir.appendingPathComponent("Song.soridaw")
+        try s.save(to: b)
+        XCTAssertEqual(s.missingAudioFiles, ["../../secret.wav"])
+        try s.save(to: dir.appendingPathComponent("Other.soridaw"))
+        XCTAssertFalse(fm.fileExists(atPath: dir.appendingPathComponent("Other.soridaw/secret.wav").path))
+    }
+
+    func testSaveEndsOpenGestureFirst() throws {
+        let (s, _, inst) = Fixture.store()
+        let victim = Fixture.midi(start: 0, length: 1920), dragged = Fixture.midi(start: 5000, length: 960)
+        s.addRegion(victim, toTrack: inst); s.addRegion(dragged, toTrack: inst)
+        s.beginGesture("Drag")
+        s.moveRegion(id: dragged.id, toTrack: inst, start: 960)
+        let b = dir.appendingPathComponent("G.soridaw")
+        try s.save(to: b)
+        XCTAssertFalse(s.isInGesture)
+        XCTAssertEqual(try ProjectStore.open(b).region(id: victim.id)?.region.length, 960)
+        XCTAssertEqual(s.undoManager.undoActionName, "Drag")
+    }
+
+    func testImportRejectsAbsurdDuration() throws {
+        let (s, a, _) = Fixture.store()
+        let src = try sourceWAV()
+        XCTAssertThrowsError(try s.importAudio(from: src, toTrack: a, at: 0, durationSeconds: 1e30))
+        XCTAssertNoThrow(try s.importAudio(from: src, toTrack: a, at: Tick.max, durationSeconds: ProjectStore.maxImportDurationSeconds))
+        XCTAssertEqual(s.track(id: a)?.regions.first?.start, maxTimelineTick)
     }
 
     func testUniqueFileName() {

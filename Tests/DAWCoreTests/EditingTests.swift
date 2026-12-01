@@ -224,4 +224,16 @@ final class EditingTests: XCTestCase {
         s.setTimeSignature(TimeSignature(numerator: 4, denominator: 5))
         XCTAssertEqual(s.project.timeSignature.denominator, 8)
     }
+
+    func testHugeRegionPositionsClamp() {
+        let (s, _, inst) = Fixture.store()
+        let r = Fixture.midi(start: 0, length: 960)
+        s.addRegion(r, toTrack: inst)
+        s.moveRegions(ids: [r.id], by: Tick.max)
+        XCTAssertEqual(s.region(id: r.id)?.region.start, maxTimelineTick)
+        s.moveRegion(id: r.id, toTrack: inst, start: Tick.max)
+        XCTAssertEqual(s.region(id: r.id)?.region.start, maxTimelineTick)
+        s.resizeRegion(id: r.id, start: Tick.max, length: Tick.max)
+        XCTAssertEqual(s.region(id: r.id)?.region.length, maxTimelineTick)
+    }
 }
