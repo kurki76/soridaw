@@ -110,6 +110,7 @@ public struct InspectorPlaceholder: View {
             Spacer()
         }
         .padding(SoriSpacing.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func row(_ title: String, _ value: String) -> some View {

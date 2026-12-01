@@ -51,6 +51,7 @@ public struct ArrangeView: View {
                             offset: ui.scrollX) { ui.scrollX = $0 }
                 Color.clear.frame(width: SoriLayout.scrollerThickness)
             }
+            .frame(height: SoriLayout.scrollerThickness)
             .background(SoriColor.panel)
         }
         .background(EventMonitorView(onScroll: handleScroll, onMagnify: handleMagnify))
