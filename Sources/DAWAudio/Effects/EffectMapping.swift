@@ -4,12 +4,13 @@ import DAWCore
 
 /// Maps normalised 0...1 effect parameters (docs/ARCHITECTURE.md) onto Apple audio units.
 enum EffectMapping {
-    /// Default normalised value for every documented parameter.
+    /// Default normalised value for every documented parameter (docs/ARCHITECTURE.md, contract v2).
     static let defaults: [EffectKind: [String: Double]] = [
         .eq: ["lowGain": 0.5, "midGain": 0.5, "midFreq": 0.5, "highGain": 0.5],
-        .compressor: ["threshold": 0.6, "ratio": 0.4, "attack": 0.2, "release": 0.3, "makeup": 0],
-        .delay: ["time": 0.25, "feedback": 0.3, "mix": 0.3],
+        .compressor: ["threshold": 0.5, "ratio": 0.37, "attack": 0.5, "release": 0.5, "makeup": 0],
+        .delay: ["time": 0.8, "feedback": 0.4, "mix": 0.3],
         .reverb: ["size": 0.5, "mix": 0.3],
+        .distortion: ["drive": 0.3, "tone": 0.5, "mix": 1, "output": 0.8],
     ]
 
     // EQ
@@ -20,15 +21,21 @@ enum EffectMapping {
     static let eqMidBandwidthOctaves: Float = 1
     // Compressor (AUDynamicsProcessor)
     static let thresholdRangeDB = (min: -40.0, max: 0.0)
+    static let ratioRange = (min: 1.0, max: 20.0)
+    /// Head room used to approximate a ratio: `maximum / ratio`, clamped to `minimum`.
     static let headRoomRangeDB = (min: 0.5, max: 30.0)
-    static let attackRangeSeconds = (min: 0.0005, max: 0.2)
-    static let releaseRangeSeconds = (min: 0.01, max: 2.0)
+    static let attackRangeSeconds = (min: 0.0001, max: 0.2)
+    static let releaseRangeSeconds = (min: 0.01, max: 3.0)
     static let makeupMaxDB = 24.0
     // Delay
-    static let delayTimeRangeSeconds = (min: 0.01, max: 2.0)
+    static let delayTimeRangeSeconds = (min: 0.001, max: 2.0)
     static let delayMaxFeedbackPercent = 95.0
     // Reverb
     static let reverbPresets: [AVAudioUnitReverbPreset] = [.smallRoom, .mediumRoom, .largeRoom, .mediumHall, .largeHall, .cathedral]
+    // Distortion
+    static let driveRangeDB = (min: 0.0, max: 40.0)
+    static let toneRangeHz = (min: 1_000.0, max: 12_000.0)
+    static let outputRangeDB = (min: -24.0, max: 6.0)
 
     static func value(_ name: String, in slot: EffectSlot) -> Double {
         let raw = slot.parameters[name] ?? defaults[slot.kind]?[name] ?? 0.5
@@ -45,6 +52,16 @@ enum EffectMapping {
 
     /// -12 dB at 0, 0 dB at 0.5, +12 dB at 1.
     static func eqGain(_ t: Double) -> Float { Float((t * 2 - 1) * eqGainRangeDB) }
+
+    /// Target compression ratio (n:1) for a normalised value.
+    static func compressorRatio(_ t: Double) -> Double { logLerp(t, ratioRange) }
+
+    /// AUDynamicsProcessor has no ratio: lower head room compresses harder.
+    static func headRoom(forRatio ratio: Double) -> Double {
+        min(max(headRoomRangeDB.max / max(ratio, 1), headRoomRangeDB.min), headRoomRangeDB.max)
+    }
+
+    static func decibelsToGain(_ dB: Double) -> Double { pow(10, dB / 20) }
 
     static func reverbPreset(size: Double) -> AVAudioUnitReverbPreset {
         let index = min(Int(size * Double(reverbPresets.count)), reverbPresets.count - 1)
@@ -86,8 +103,7 @@ final class EffectUnit {
         case .reverb:
             node = AVAudioUnitReverb()
         case .distortion:
-            // TODO(M2, audio-engine): drive/tone/mix/output per docs/ARCHITECTURE.md. Lead stub: dry pass-through.
-            node = AVAudioUnitDistortion()
+            node = DistortionAudioUnit.makeNode()
         }
         apply(slot)
     }
@@ -97,6 +113,12 @@ final class EffectUnit {
         (node as? AVAudioUnitEffect)?.bypass = slot.isBypassed
         let v = { (name: String) in EffectMapping.value(name, in: slot) }
         switch node {
+        case _ where kind == .distortion:
+            (node.auAudioUnit as? DistortionAudioUnit)?.settings.apply(
+                driveDB: EffectMapping.lerp(v("drive"), EffectMapping.driveRangeDB),
+                toneHz: EffectMapping.logLerp(v("tone"), EffectMapping.toneRangeHz),
+                mix: v("mix"),
+                outputDB: EffectMapping.lerp(v("output"), EffectMapping.outputRangeDB))
         case let eq as AVAudioUnitEQ:
             eq.bands[0].gain = EffectMapping.eqGain(v("lowGain"))
             eq.bands[1].gain = EffectMapping.eqGain(v("midGain"))
@@ -113,8 +135,6 @@ final class EffectUnit {
                 appliedReverbPreset = preset
             }
             reverb.wetDryMix = Float(v("mix") * 100)
-        case let distortion as AVAudioUnitDistortion:
-            distortion.wetDryMix = 0 // TODO(M2, audio-engine): lead stub
         default:
             applyDynamics(v)
         }
@@ -124,8 +144,7 @@ final class EffectUnit {
         guard let tree = node.auAudioUnit.parameterTree else { return }
         let settings: [(AudioUnitParameterID, Double)] = [
             (AudioUnitParameterID(kDynamicsProcessorParam_Threshold), EffectMapping.lerp(v("threshold"), EffectMapping.thresholdRangeDB)),
-            // Lower head room compresses harder, so a higher "ratio" means less head room.
-            (AudioUnitParameterID(kDynamicsProcessorParam_HeadRoom), EffectMapping.logLerp(1 - v("ratio"), EffectMapping.headRoomRangeDB)),
+            (AudioUnitParameterID(kDynamicsProcessorParam_HeadRoom), EffectMapping.headRoom(forRatio: EffectMapping.compressorRatio(v("ratio")))),
             (AudioUnitParameterID(kDynamicsProcessorParam_AttackTime), EffectMapping.logLerp(v("attack"), EffectMapping.attackRangeSeconds)),
             (AudioUnitParameterID(kDynamicsProcessorParam_ReleaseTime), EffectMapping.logLerp(v("release"), EffectMapping.releaseRangeSeconds)),
             (AudioUnitParameterID(kDynamicsProcessorParam_OverallGain), v("makeup") * EffectMapping.makeupMaxDB),
