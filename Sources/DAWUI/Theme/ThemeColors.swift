@@ -9,6 +9,8 @@ public enum ColorToken: CaseIterable, Sendable {
     case background, panel, divider, text, secondaryText
     case accent, record, positive
     case laneAlternate, gridBar, gridBeat, gridSub, selectionFill
+    /// v3: take rows and automation lanes under a track; punch range.
+    case subRowFill, automation, punch
 
     /// (dark, light) as 0xRRGGBB.
     var hex: (dark: UInt32, light: UInt32) {
@@ -26,6 +28,9 @@ public enum ColorToken: CaseIterable, Sendable {
         case .gridBeat: (0x242830, 0xE0DDD7)
         case .gridSub: (0x1E2127, 0xE8E6E1)
         case .selectionFill: (0xF2A33A, 0xC9780F)
+        case .subRowFill: (0x111317, 0xE7E5E0)
+        case .automation: (0x5CC8E0, 0x1F86A0)
+        case .punch: (0xE5484D, 0xD2353B)
         }
     }
 }

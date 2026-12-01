@@ -59,6 +59,8 @@ private struct TransportCluster: View {
             }
             HStack(spacing: SoriSpacing.xxs) {
                 TransportButton(symbol: "repeat", label: "사이클", isOn: transport.isCycleEnabled) { session.toggleCycle() }
+                TransportButton(symbol: "arrow.right.to.line", label: "펀치 녹음 (⌥ 드래그로 눈금자에 구간 지정)",
+                                isOn: session.ui.punch.isEnabled, onColor: SoriColor.record) { session.togglePunch() }
                 TransportButton(symbol: "metronome", label: "메트로놈", isOn: transport.isMetronomeOn) { session.toggleMetronome() }
             }
         }
@@ -71,7 +73,7 @@ private struct TransportCluster: View {
         let text = countingIn ? "카운트인"
             : ui.showsClockTime
             ? TimeFormat.clock(seconds: project.seconds(at: transport.position))
-            : MusicalPosition(tick: transport.position, timeSignature: project.timeSignature).formatted
+            : MusicalPosition(tick: transport.position, project: project).formatted
         let caption = countingIn ? "\(project.countInBars)마디 후 녹음" : (ui.showsClockTime ? "분:초" : "마디.박.틱")
         return Button { ui.showsClockTime.toggle() } label: {
             VStack(spacing: 0) {
@@ -181,7 +183,7 @@ private struct TempoControls: View {
                     .onSubmit { store.setTempo(bpmDraft) }
                     .onChange(of: focused) { _, f in if !f { store.setTempo(bpmDraft) } }
                     .accessibilityLabel("템포 (BPM)")
-                Text("BPM").font(SoriFont.caption).foregroundStyle(SoriColor.secondaryText)
+                Text("BPM").font(SoriFont.caption).foregroundStyle(SoriColor.secondaryText).fixedSize()
                 Stepper("템포", value: Binding(get: { store.project.tempoBPM }, set: { store.setTempo($0.rounded()) }),
                         in: 20...300, step: 1)
                     .labelsHidden()

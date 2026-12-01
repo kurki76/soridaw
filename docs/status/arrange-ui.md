@@ -1,5 +1,50 @@
 # arrange-ui 상태
 
+## M3 (믹스·편곡 확장) — 완료
+브랜치 `zzigee/arrange-ui` (main `780bb44` 기준). `swift build` / 전체 `swift test` 통과
+(DAWUITests XCTest 70개 — arrange-ui 신규 29개, + editors-ui Swift Testing 66개 / DAWCore 234 / DAWAudio 105(2 skip) / SoriDAW 5).
+계약 파일·다른 워크스페이스 경로는 수정하지 않음. Theme은 추가만(`ColorToken` 3개, `SoriLayout` 상수 3개).
+
+### 완료
+1. **오토메이션 레인** — 트랙 블록이 가변 높이(`LaneLayout(subRows:)`: 메인 레인 + 테이크 줄 + 오토메이션 레인).
+   트랙 헤더의 곡선 버튼(클릭: 보기/숨기기, 길게/우클릭: 대상 추가 메뉴 — 볼륨·팬·뮤트·센드·이펙트 슬롯별 파라미터),
+   레인 헤더(대상 이름·점 개수·켜기/끄기 `A`·삭제). 빈 곳 클릭 = 점 추가(스냅, 앞 점의 곡선을 이어받음), 점 드래그 = 시간·값 이동
+   (이웃 점 사이로 제한, 놓을 때 `setAutomationPoints` 1단계), 점 더블클릭 = 삭제, 빈 곳 드래그 = 구간 선택 → Delete/우클릭으로
+   `removeAutomationPoints(in:)`. 곡선은 우클릭 "곡선: 직선 / 유지(계단)"(점 또는 구간). 점 모양으로 곡선 구분(원=직선, 사각=유지),
+   선택한 점은 값 표시(dB·L/R·뮤트·이펙트 단위). 꺼진 레인은 점선.
+   트랙 헤더 오토메이션 모드 메뉴(끔/읽기/터치/래치). 터치·래치에서 헤더 볼륨 슬라이더를 움직이면
+   `beginAutomationWrite`→`writeAutomation(재생헤드 위치)`→`endAutomationWrite` (볼륨 레인 없으면 생성, 정적 볼륨은 그대로).
+   래치는 재생 중 놓아도 패스를 열어 두고 정지(스페이스/정지 버튼) 시 그 위치에서 끝낸다.
+2. **템포·박자 레인**(눈금자 위, 위 줄 박자·아래 줄 템포) — 빈 곳 더블클릭/우클릭으로 추가, 깃발 드래그로 이동(템포: 스냅, 박자: 마디 단위),
+   더블클릭 팝오버로 BPM/박자 편집·삭제(시작 값은 `setTempo`/`setTimeSignature`).
+   눈금자·그리드·스냅·마디 표시가 `Project.meterMap`을 따른다(`SnapGrid.snap(_:in:)`, `GridLines`, `MusicalPosition(tick:project:)`).
+3. **펀치** — 눈금자 빨간 막대(꺼짐=점선). ⌥ 드래그로 구간 지정(켜짐), 막대 양끝/몸통 드래그로 조절·이동. 트랜스포트 펀치 버튼.
+   상태는 `ArrangeViewState.punch`(UI 소유)이고 바뀔 때마다 `engine.setPunch` 호출 — 엔진 기본 no-op에서도 UI는 동작.
+4. **테이크·컴핑** — 리전 헤더에 "▸ N 테이크 · 컴프" 표시, 우클릭 "테이크 펼치기/접기·활성 테이크·테이크 삭제·컴프 평탄화".
+   펼친 리전은 트랙 아래 테이크 줄(파형/노트 미니어처, 재생되는 구간 강조, 활성 테이크 ●). 테이크 줄 드래그 = 그 테이크로 컴프 구간
+   칠하기(`setCompSegments`, 뒤가 앞을 덮음), 더블클릭 = 활성 테이크(`setActiveTake`), 평탄화 = `flattenComp`.
+5. **출력 버스 표시** — 헤더 "→ 마스터/버스명" 메뉴(`setTrackOutput`). **내보내기 대화상자**(⌘B, 파일 메뉴 "내보내기…") —
+   WAV 16/24/32f, AIFF 16/24, CAF, M4A 256k / 곡 전체·사이클·펀치·마디 지정 / 정규화 / 트랙별 스템(트랙 선택).
+   엔진 오류(미구현 형식·스템 포함)는 기존 알림으로 표시. `SoriSession.bounce()`는 대화상자를 여는 별칭으로 남김.
+6. 리드 후속 요청: 왼쪽 끝 트림 → `store.trimRegion(id:start:end:)`(`RegionEdits.moveLeftEdge` 삭제).
+   이펙트 슬롯 삭제는 arrange-ui 경로에 없음(인스펙터/믹서 = editors-ui) — 해당 없음.
+7. 테스트: `ArrangeMeterTests`, `ArrangeAutomationTests`, `ArrangeTempoLaneTests`, `ArrangePunchTests`, `ArrangeTakeTests`, `ArrangeExportTests`.
+   오프스크린 렌더(다크)로 오토메이션 레인·테이크 줄·템포/박자·펀치 표시 확인.
+
+### 리드가 연결/확인할 것
+- `RootView`가 내보내기 시트를 띄움(`ui.isExportPresented`). 앱 쪽 추가 작업 없음. `docs/DESIGN.md`의 "⌘B 바운스" 문구는 "내보내기"로 갱신 필요(리드 소유).
+- audio-engine의 `setPunch`/`bounce(format:normalize:)`/`bounceStems` 구현이 들어오면 UI는 그대로 동작(지금은 m4a 등·스템이 오류 알림).
+- 오토메이션 대상 이름·값 표시는 editors-ui의 `EffectParameterSpec`/`EffectKind.displayName`(Inspector)을 읽기 전용으로 사용 — 이름 변경 시 함께 확인.
+
+### 알려진 문제 / 미완료
+- 오토메이션 편집은 트랙 레인만(버스·마스터 레인은 어레인지에 없음 — 믹서/도크 쪽에서 필요 시).
+- 레인 대상 변경 API가 없어 "대상 바꾸기" 대신 새 레인 추가 + 삭제.
+- 터치/래치 쓰기는 헤더 볼륨 슬라이더만(팬·센드 등은 editors-ui 믹서 컨트롤에서 같은 `SoriSession.begin/write/releaseVolume…` 패턴 필요).
+  엔진이 재생을 스스로 멈추면(예: 곡 끝) 래치 패스는 다음 정지/재생 토글 때 닫힌다.
+- 우클릭 메뉴는 현재 선택(리전/오토메이션 선택)에 대해 동작(우클릭 위치를 먼저 선택하지 않음, M2와 동일).
+- 펀치 구간은 저장되지 않음(계약상 `TransportState`).
+- 64트랙×2,000리전 성능: 서브행이 없으면 레이아웃 경로는 M2와 같은 O(1)/트랙, 그리드는 마디 단위 반복. 실측은 이번에 다시 하지 않음.
+
 ## M2 (녹음·편집 기본기) — 완료
 브랜치 `zzigee/arrange-ui` (main `1f1135f` 기준). `swift build` / 전체 `swift test` 통과
 (DAWUITests XCTest 42개 — arrange-ui 신규 25개, + editors-ui Swift Testing 41개 / DAWCore 156 / DAWAudio 64 / SoriDAW 3).

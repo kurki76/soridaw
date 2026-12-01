@@ -57,28 +57,6 @@ enum RegionEdits {
         return c
     }
 
-    /// Trims or extends the region's left edge while keeping its content anchored on the timeline:
-    /// MIDI notes keep their absolute positions and the audio file offset moves with the edge.
-    static func moveLeftEdge(_ r: inout Region, to newStart: Tick, seconds: (Tick) -> Double) {
-        let end = r.start + r.length
-        let start = min(max(0, newStart), end - 1)
-        let delta = start - r.start
-        guard delta != 0 else { return }
-        r.start = start
-        r.length = end - start
-        switch r.content {
-        case let .audio(file, offset):
-            let shifted = delta >= 0 ? offset + seconds(delta) : offset - seconds(-delta)
-            r.content = .audio(file: file, offsetSeconds: max(0, shifted))
-        case let .midi(notes):
-            r.content = .midi(notes: notes.compactMap { n in
-                var m = n
-                m.start -= delta
-                return m.start >= 0 ? m : nil
-            })
-        }
-    }
-
     /// Regions on `trackIndex` that contain `tick` strictly inside them.
     static func regionsCrossing(_ tick: Tick, in track: Track) -> [UUID] {
         track.regions.filter { tick > $0.start && tick < $0.start + $0.length }.map(\.id)

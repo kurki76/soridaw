@@ -8,6 +8,10 @@ enum DragPreview: Equatable {
     case resize(id: UUID, start: Tick, length: Tick)
     case fade(id: UUID, fadeIn: Double, fadeOut: Double)
     case rubberBand(CGRect)
+    /// Automation points while a point is dragged.
+    case automation(laneID: UUID, points: [AutomationPoint])
+    /// Comp span being painted on a take row (absolute ticks).
+    case comp(regionID: UUID, takeID: UUID, start: Tick, end: Tick)
 }
 
 /// Draws lanes, grid and regions for the visible window only. Cost scales with what is on screen,
@@ -25,6 +29,9 @@ struct TimelineRenderer {
     let palette: ThemePalette
     /// Waveform envelopes by audio file name; files missing here draw a placeholder.
     var waveforms: [String: WaveformPeaks] = [:]
+    /// Regions whose takes are expanded into rows.
+    var expandedTakes: Set<UUID> = []
+    var automationSelection: AutomationSelection?
 
     func draw(in ctx: inout GraphicsContext, size: CGSize) {
         let visibleRows = geometry.lanes.visibleTracks(top: origin.y, height: size.height)
@@ -33,6 +40,7 @@ struct TimelineRenderer {
 
         drawLanes(&ctx, size: size, rows: visibleRows)
         drawGrid(&ctx, size: size, from: firstTick, to: lastTick)
+        drawSubRows(&ctx, size: size, rows: visibleRows, from: firstTick, to: lastTick)
         drawRegions(&ctx, size: size, rows: visibleRows, from: firstTick, to: lastTick)
         if case let .rubberBand(rect) = preview {
             let r = rect.offsetBy(dx: -origin.x, dy: -origin.y)
@@ -54,24 +62,29 @@ struct TimelineRenderer {
                 ctx.fill(Path(lane), with: .color(palette.accent.opacity(0.05)))
             }
             ctx.fill(Path(CGRect(x: 0, y: y + h - 1, width: size.width, height: 1)), with: .color(palette.divider))
+            var rowTop = y + h
+            for row in geometry.lanes.rows(ofTrack: ti) {
+                let rect = CGRect(x: 0, y: rowTop, width: size.width, height: row.height)
+                ctx.fill(Path(rect), with: .color(palette.color(.subRowFill)))
+                ctx.fill(Path(CGRect(x: 0, y: rect.maxY - 1, width: size.width, height: 1)), with: .color(palette.divider))
+                rowTop += row.height
+            }
         }
     }
 
     private func drawGrid(_ ctx: inout GraphicsContext, size: CGSize, from: Tick, to: Tick) {
-        let ts = project.timeSignature
-        let step = geometry.scale.gridStep(ts, minSpacing: 12)
-        let bar = MusicalGrid.barTicks(ts)
-        let beat = MusicalGrid.beatTicks(ts)
         let laneBottom = min(size.height, geometry.lanes.contentHeight - origin.y)
         guard laneBottom > 0 else { return }
 
         var bars = Path(), beats = Path(), subs = Path()
-        var t = (from / step) * step
-        while t <= to {
-            let x = (geometry.scale.x(t) - origin.x).rounded() + 0.5
-            let line = CGRect(x: x - 0.5, y: 0, width: 1, height: laneBottom)
-            if t % bar == 0 { bars.addRect(line) } else if t % beat == 0 { beats.addRect(line) } else { subs.addRect(line) }
-            t += step
+        for line in GridLines.lines(project.meterMap, scale: geometry.scale, from: from, to: to, minSpacing: 12) {
+            let x = (geometry.scale.x(line.tick) - origin.x).rounded() + 0.5
+            let rect = CGRect(x: x - 0.5, y: 0, width: 1, height: laneBottom)
+            switch line.kind {
+            case .bar: bars.addRect(rect)
+            case .beat: beats.addRect(rect)
+            case .sub: subs.addRect(rect)
+            }
         }
         ctx.fill(subs, with: .color(palette.color(.gridSub)))
         ctx.fill(beats, with: .color(palette.color(.gridBeat)))
@@ -153,6 +166,11 @@ struct TimelineRenderer {
                 drawFadeCurves(&inner, fades: fades, body: body, ink: ink)
             }
         }
+        if showsHeader, rect.width >= Self.minLabelWidth * 3, let badge = TakeRows.badge(r) {
+            let marker = expandedTakes.contains(r.id) ? "▾ " : "▸ "
+            inner.draw(Text(marker + badge).font(SoriFont.caption).foregroundColor(palette.secondaryText),
+                       at: CGPoint(x: min(rect.maxX, size.width) - 4, y: rect.minY + headerH / 2), anchor: .trailing)
+        }
         if showsHeader, rect.width >= Self.minLabelWidth {
             let label = r.isMuted ? "\(r.name) (음소거)" : r.name
             let textX = max(rect.minX, 0) + 4
@@ -173,7 +191,7 @@ struct TimelineRenderer {
     // MARK: Audio
 
     /// Min/max columns from the engine's envelope, shaped by the region's fades.
-    private func drawWaveform(_ ctx: inout GraphicsContext, sampler: WaveformSampler, offset: Double,
+    func drawWaveform(_ ctx: inout GraphicsContext, sampler: WaveformSampler, offset: Double,
                               fades: FadeGeometry, body: CGRect, visible: CGRect, ink: Color) {
         guard body.height > 6 else { return }
         let mid = body.midY
@@ -239,7 +257,7 @@ struct TimelineRenderer {
         }
     }
 
-    private func drawNotes(_ ctx: inout GraphicsContext, notes: [MIDINote], regionLength: Tick,
+    func drawNotes(_ ctx: inout GraphicsContext, notes: [MIDINote], regionLength: Tick,
                            body: CGRect, visible: CGRect, ink: Color) {
         guard !notes.isEmpty, body.height > 4 else { return }
         var lo = UInt8.max, hi = UInt8.min
@@ -262,7 +280,7 @@ struct TimelineRenderer {
 
     /// Placeholder waveform (real peaks need the audio file, which DAWUI must not read).
     /// Deterministic per region so it does not shimmer while scrolling.
-    private func drawWaveformPlaceholder(_ ctx: inout GraphicsContext, seed: UUID, body: CGRect,
+    func drawWaveformPlaceholder(_ ctx: inout GraphicsContext, seed: UUID, body: CGRect,
                                          visible: CGRect, ink: Color) {
         guard body.height > 6 else { return }
         let mid = body.midY

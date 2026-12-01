@@ -6,6 +6,7 @@ import SwiftUI
 struct TrackHeaderRow: View {
     let store: ProjectStore
     let engine: any AudioEngineControlling
+    let ui: ArrangeViewState
     let track: Track
     let index: Int
     let height: CGFloat
@@ -13,9 +14,11 @@ struct TrackHeaderRow: View {
     @State private var nameDraft = ""
     @State private var volumeDraft: Double?
     @State private var reorderOffset: CGFloat = 0
+    @State private var isWriting = false
     @FocusState private var isNameFocused: Bool
 
     private var isSelected: Bool { store.selection.trackID == track.id }
+    private var session: SoriSession { SoriSession(store: store, engine: engine, ui: ui) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -44,7 +47,15 @@ struct TrackHeaderRow: View {
                     }
                 }
                 if height >= 54 { volumeRow }
-                meterRow
+                if height >= 54 {
+                    HStack(spacing: SoriSpacing.xs) {
+                        automationControls
+                        OutputBusMenu(store: store, track: track)
+                        meterRow
+                    }
+                } else {
+                    meterRow
+                }
             }
             .padding(.horizontal, SoriSpacing.m)
             .padding(.vertical, SoriSpacing.s)
@@ -109,10 +120,24 @@ struct TrackHeaderRow: View {
     private var volumeRow: some View {
         let volume = volumeDraft ?? track.volume
         return HStack(spacing: SoriSpacing.xs) {
-            Slider(value: Binding(get: { volume }, set: { volumeDraft = $0 }), in: 0...2) { editing in
-                guard !editing, let v = volumeDraft else { return }
+            Slider(value: Binding(get: { volume }, set: { v in
+                volumeDraft = v
+                if isWriting { session.writeVolumeAutomation(trackID: track.id, gain: v) }
+            }), in: 0...2) { editing in
+                if editing {
+                    isWriting = session.beginVolumeAutomationWrite(trackID: track.id)
+                    if isWriting, let v = volumeDraft { session.writeVolumeAutomation(trackID: track.id, gain: v) }
+                    return
+                }
+                defer { volumeDraft = nil }
+                if isWriting {
+                    // Touch/latch: the pass is the edit; the static volume stays as it was.
+                    isWriting = false
+                    session.releaseVolumeAutomationWrite()
+                    return
+                }
+                guard let v = volumeDraft else { return }
                 store.updateTrack(id: track.id, actionName: "Track Volume") { $0.volume = v }
-                volumeDraft = nil
             }
             .controlSize(.mini)
             .accessibilityLabel("볼륨")
@@ -136,10 +161,67 @@ struct TrackHeaderRow: View {
                 }
             }
         }
+        Menu("오토메이션 레인 추가") { automationTargetItems }
+        Button(ui.automationTrackIDs.contains(track.id) ? "오토메이션 숨기기" : "오토메이션 보기") {
+            session.toggleAutomationLanes(trackID: track.id)
+        }
+        Divider()
         Button("위로 이동") { moveTrack(by: -1) }.disabled(index == 0)
         Button("아래로 이동") { moveTrack(by: 1) }.disabled(index >= store.project.tracks.count - 1)
         Divider()
         Button("트랙 삭제", role: .destructive) { store.removeTrack(id: track.id) }
+    }
+
+    // MARK: Automation
+
+    private var automationControls: some View {
+        let shown = ui.automationTrackIDs.contains(track.id)
+        let count = track.automation.count
+        return HStack(spacing: SoriSpacing.xxs) {
+            Menu {
+                Button(shown ? "레인 숨기기" : "레인 보기") { session.toggleAutomationLanes(trackID: track.id) }
+                    .disabled(count == 0)
+                Divider()
+                automationTargetItems
+            } label: {
+                HStack(spacing: 1) {
+                    Image(systemName: shown ? "chevron.down" : "chevron.right").font(.system(size: 7, weight: .bold))
+                    Image(systemName: "chart.xyaxis.line").font(.system(size: 9))
+                    if count > 0 { Text("\(count)").font(.system(size: 9).monospacedDigit()) }
+                }
+                .foregroundStyle(shown ? SoriColor.token(.automation) : SoriColor.secondaryText)
+            } primaryAction: {
+                if count == 0 { session.showAutomationLane(trackID: track.id, target: .volume) } else { session.toggleAutomationLanes(trackID: track.id) }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("오토메이션 레인 (클릭: 보기/숨기기, 길게: 레인 추가)")
+            .accessibilityLabel("오토메이션 레인")
+            .accessibilityValue(shown ? "\(count)개 표시" : "숨김")
+
+            AutomationModeMenu(store: store, track: track)
+        }
+    }
+
+    @ViewBuilder private var automationTargetItems: some View {
+        let options = AutomationTargets.options(for: track, project: store.project)
+        let groups = options.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
+        ForEach(groups, id: \.self) { group in
+            let items = options.filter { $0.group == group }
+            if group == "믹서" {
+                ForEach(items, id: \.self) { option in targetButton(option) }
+            } else {
+                Menu(group) { ForEach(items, id: \.self) { option in targetButton(option) } }
+            }
+        }
+    }
+
+    private func targetButton(_ option: AutomationTargets.Option) -> some View {
+        let exists = track.automation.contains { $0.target == option.target }
+        return Button((exists ? "✓ " : "") + option.name) {
+            session.showAutomationLane(trackID: track.id, target: option.target)
+        }
     }
 
     // MARK: Actions

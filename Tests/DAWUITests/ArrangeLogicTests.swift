@@ -92,19 +92,6 @@ final class ArrangeLogicTests: XCTestCase {
         XCTAssertEqual(p.tracks[1].regions.last?.start, 1440)
     }
 
-    func testLeftEdgeKeepsContentAnchored() {
-        var r = project().tracks[0].regions[0]
-        RegionEdits.moveLeftEdge(&r, to: 1440, seconds: { Double($0) / 960 * 0.5 })
-        XCTAssertEqual(r.start, 1440)
-        XCTAssertEqual(r.length, 480)
-        guard case let .midi(notes) = r.content else { return XCTFail() }
-        XCTAssertEqual(notes.map(\.start), [0])   // first note trimmed, second now at 0
-        var a = Region(name: "a", start: 960, length: 960, content: .audio(file: "f", offsetSeconds: 1))
-        RegionEdits.moveLeftEdge(&a, to: 480, seconds: { Double($0) / 960 * 0.5 })
-        XCTAssertEqual(a.start, 480); XCTAssertEqual(a.length, 1440)
-        XCTAssertEqual(a.content, .audio(file: "f", offsetSeconds: 0.75))
-    }
-
     func testMoveTrackAndCrossing() {
         var p = project()
         RegionEdits.moveTrack(&p, from: 0, to: 10)

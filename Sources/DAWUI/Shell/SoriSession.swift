@@ -19,11 +19,13 @@ public struct SoriSession {
     // MARK: Transport
 
     public func togglePlay() {
+        if transport.isPlaying { finishAutomationWrite() }
         if transport.isRecording { finishRecording() } else if transport.isPlaying { engine.stop() } else { engine.play() }
     }
 
     /// Stops; when already stopped, returns to the start.
     public func stop() {
+        finishAutomationWrite()
         if transport.isRecording { finishRecording() } else if transport.isPlaying { engine.stop() } else { engine.seek(to: 0) }
     }
 
@@ -138,27 +140,50 @@ public struct SoriSession {
         }
     }
 
-    /// Bounces the cycle range when cycling, otherwise the whole song.
-    public func bounce() {
+    /// Opens the export dialog (replaces the old one-step bounce; kept for existing callers).
+    public func bounce() { presentExport() }
+
+    public func presentExport() {
         guard !ui.isBouncing else { return }
-        let t = transport
-        let range: (Tick, Tick) = t.isCycleEnabled && t.cycleEnd > t.cycleStart
-            ? (t.cycleStart, t.cycleEnd) : (0, store.project.endTick)
-        guard range.1 > range.0 else {
-            ui.errorMessage = "바운스할 구간이 비어 있습니다. 리전을 추가하거나 사이클 구간을 정해 주세요."
+        ui.isExportPresented = true
+    }
+
+    /// Asks for a destination and renders `settings` (a file, or one file per track for stems).
+    /// Errors (including formats the engine does not support yet) surface in the window's alert.
+    public func export(_ settings: ExportSettings) {
+        guard !ui.isBouncing else { return }
+        if let problem = settings.problem(project: store.project, transport: transport, punch: ui.punch) {
+            ui.errorMessage = problem
             return
         }
-        guard let url = ProjectFilePanels.chooseBounceLocation(defaultName: store.project.name) else { return }
+        guard let range = settings.ticks(project: store.project, transport: transport, punch: ui.punch) else { return }
+        let format = settings.format.format
+        let destination = settings.stems
+            ? ProjectFilePanels.chooseStemFolder()
+            : ProjectFilePanels.chooseExportFile(defaultName: store.project.name, format: format)
+        guard let url = destination else { return }
         let engine = engine, ui = ui
+        let stemIDs = settings.stems ? settings.stemTracks(in: store.project) : nil
         ui.isBouncing = true
         Task { @MainActor in
             defer { ui.isBouncing = false }
             do {
-                try await engine.bounce(to: url, from: range.0, to: range.1)
+                try await Self.render(engine: engine, to: url, range: range, format: format,
+                                      normalize: settings.normalize, stems: stemIDs)
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } catch {
                 ui.present(error)
             }
+        }
+    }
+
+    /// The engine call for one export (separate so tests can drive it without panels).
+    static func render(engine: any AudioEngineControlling, to url: URL, range: (start: Tick, end: Tick),
+                       format: ExportFormat, normalize: Bool, stems: [UUID]?) async throws {
+        if let stems {
+            _ = try await engine.bounceStems(to: url, trackIDs: stems, from: range.start, to: range.end, format: format)
+        } else {
+            try await engine.bounce(to: url, from: range.start, to: range.end, format: format, normalize: normalize)
         }
     }
 
@@ -228,6 +253,8 @@ public struct SoriSession {
 
     /// Delete removes the selected regions; with none selected, the selected marker.
     func deleteSelectionOrMarker() {
-        if store.selection.regionIDs.isEmpty { removeSelectedMarker() } else { deleteSelection() }
+        if !store.selection.regionIDs.isEmpty { deleteSelection(); return }
+        if eraseAutomationSelection() { return }
+        removeSelectedMarker()
     }
 }

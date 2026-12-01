@@ -30,7 +30,7 @@ public struct SoriCommands: Commands {
             Button("다른 이름으로 저장…") { session?.saveAs() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(session == nil)
-            Button("바운스…") { session?.bounce() }
+            Button("내보내기…") { session?.presentExport() }
                 .keyboardShortcut("b")
                 .disabled(session == nil || session?.ui.isBouncing == true)
         }

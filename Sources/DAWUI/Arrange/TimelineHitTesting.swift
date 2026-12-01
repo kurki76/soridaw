@@ -7,6 +7,8 @@ enum TimelineHit: Equatable {
     enum Zone: Equatable { case body, leftEdge, rightEdge, fadeIn, fadeOut }
     case region(trackIndex: Int, regionID: UUID, zone: Zone)
     case lane(trackIndex: Int)
+    /// A take row or automation lane under a track.
+    case subRow(trackIndex: Int, row: LaneRow)
     case empty
 }
 
@@ -21,7 +23,8 @@ struct TimelineGeometry {
     }
 
     func hit(_ p: CGPoint, in project: Project) -> TimelineHit {
-        guard let ti = lanes.trackIndex(atY: p.y), project.tracks.indices.contains(ti) else { return .empty }
+        guard let (ti, row) = lanes.row(atY: p.y), project.tracks.indices.contains(ti) else { return .empty }
+        if let row { return .subRow(trackIndex: ti, row: row) }
         let edge = SoriLayout.regionEdgeHitWidth
         // Later regions are drawn on top, so search back to front.
         for r in project.tracks[ti].regions.reversed() {
@@ -56,6 +59,8 @@ struct TimelineGeometry {
         let rows = lanes.visibleTracks(top: rect.minY, height: rect.height)
         var ids = Set<UUID>()
         for ti in rows where project.tracks.indices.contains(ti) {
+            let laneY = lanes.y(ofTrack: ti)
+            guard rect.maxY >= laneY, rect.minY <= laneY + lanes.trackHeight else { continue }
             for r in project.tracks[ti].regions where self.rect(of: r, trackIndex: ti).intersects(rect) {
                 ids.insert(r.id)
             }
