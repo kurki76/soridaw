@@ -14,6 +14,7 @@ public struct ArrangeView: View {
     @State private var interaction = TimelineInteraction()
     /// Keyboard focus of the arrange area; mirrored to `ui.isArrangeFocused` for the key handler and menus.
     @FocusState private var isFocused: Bool
+    @State private var isDropTargeted = false
 
     public init(store: ProjectStore, engine: any AudioEngineControlling, ui: ArrangeViewState,
                 onOpenRegion: @escaping (UUID) -> Void = { _ in }, onSplit: @escaping () -> Void = {}) {
@@ -82,7 +83,15 @@ public struct ArrangeView: View {
                                    onSplit: onSplit, onActivate: activate)
                 PlayheadOverlay(engine: engine, ui: ui)
                 if store.project.tracks.isEmpty { emptyState }
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: SoriRadius.medium)
+                        .strokeBorder(SoriColor.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .allowsHitTesting(false)
+                }
             }
+            .dropDestination(for: URL.self) { urls, location in
+                dropAudio(urls, at: location)
+            } isTargeted: { isDropTargeted = $0 }
             .onAppear { ui.viewportSize = geo.size; clamp() }
             .onChange(of: geo.size) { _, size in ui.viewportSize = size; clamp() }
         }
@@ -97,6 +106,22 @@ public struct ArrangeView: View {
                 Button("악기 트랙 추가") { store.addTrack(kind: .instrument) }
             }
         }
+    }
+
+    // MARK: Drag & drop
+
+    /// Finder files dropped on the timeline (`location` is in viewport coordinates).
+    private func dropAudio(_ urls: [URL], at location: CGPoint) -> Bool {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return false }
+        let target = AudioDrop.target(
+            at: CGPoint(x: location.x + ui.scrollX, y: location.y + ui.scrollY), in: store.project,
+            scale: ui.scale, lanes: LaneLayout(trackHeight: ui.trackHeight, trackCount: store.project.tracks.count),
+            snap: ui.snap, bypassSnap: NSEvent.modifierFlags.contains(.command))
+        let failures = AudioDrop.perform(files, at: target, store: store, engine: engine)
+        if !failures.isEmpty { ui.errorMessage = AudioDrop.failureSummary(failures) }
+        activate()
+        return failures.count < files.count
     }
 
     // MARK: Scroll & zoom
