@@ -26,12 +26,15 @@
 | 내보내기 | AAC/MP3·FLAC, 트랙별 스템, 정규화 | M3 |
 | 기타 | 악보 표시, 비디오 동기화, 서라운드 믹스, 협업 | M5 |
 
-## M2 — 녹음·편집 기본기 (진행 중)
+## M2 — 녹음·편집 기본기 (완료 2026-12-01)
 목표: 기타·보컬·MIDI 키보드로 실제 곡을 녹음하고 다듬을 수 있다.
 - 계약 v2(리드, 완료): `Track.input`/`isInputMonitored`, `Region.fadeIn/OutSeconds`, `Project.markers`/`countInBars`,
   `EffectKind.distortion`, `TransportState.isCountingIn`, 엔진 `inputDevices`/`selectInputDevice`/`waveformPeaks`/`audioFileDuration`.
 - MIDI 키보드 입력(리드, 완료): 앱이 모든 MIDI 소스를 받아 대상 악기 트랙에 `noteOn/noteOff`.
-- 나머지는 워크스페이스 지시서(`docs/agents/*.md`의 "M2" 절)를 따른다.
+- 워크스페이스 구현 완료: 입력 장치·채널·모니터링·카운트인·페이드·디스토션·파형(엔진), 편집 API·마커·클립보드(코어),
+  파형·드롭·클립보드·페이드 핸들·마커 레인·카운트인·입력 팝오버(어레인지), 입력 설정·리전 페이드·믹서 입력 표시(에디터).
+- 검증: `Tests/SoriDAWTests/M2ScenarioTests`(가져오기→페이드→디스토션→마커→파형→저장→다시 열기→동일 바운스),
+  하드웨어 녹음은 `SORIDAW_HARDWARE_TESTS=1`로 통과.
 
 M3 설계 초안: `docs/milestones/M3.md`.
 
