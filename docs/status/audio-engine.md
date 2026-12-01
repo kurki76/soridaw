@@ -1,7 +1,7 @@
 # audio-engine 상태
 
 브랜치: `zzigee/audio-engine` · 소유: `Sources/DAWAudio/`, `Tests/DAWAudioTests/`
-`swift build` 경고 0, `swift test` 64개 중 63 통과·1 건너뜀(하드웨어 입력, 아래 참고).
+`swift build` 경고 0, DAWAudioTests 105개 중 103 통과·2 건너뜀(하드웨어 입력, 아래 참고). 전체 `swift test` 통과.
 
 ## 공개 API
 - `public final class LiveAudioEngine: AudioEngineControlling` (`@MainActor`)
@@ -37,6 +37,7 @@
      `attack` 0.5 ms–200 ms 로그, `release` 10 ms–2 s 로그, `makeup` 0…+24 dB
    - delay: `time` 10 ms–2 s 로그, `feedback` 0…95 %, `mix` 0…100 % wet
    - reverb: `size` → 프리셋 6단계(small room…cathedral), `mix` 0…100 % wet
+   - (M1 기록 — M2에서 계약 v2 표로 교체됨, 아래 M2 참고)
    - 키가 없으면 문서화된 기본값 사용, 범위 밖 값은 클램프.
 6. **녹음** — 입력 탭 → `<bundle>/audio/Take-<트랙>-<시각>-<id>.wav`(24-bit), 번들이 없으면 임시 폴더(절대 경로 저장, 요청서 참고).
    입력 호스트 시각을 클록 노드의 (샘플, 호스트 시각) 쌍으로 타임라인에 매핑하고, 입력+출력 `presentationLatency`만큼 보정
@@ -53,6 +54,45 @@
    바운스 길이·24-bit·내용, 트랜스포트/시퀀스/스케줄러/큐/녹음 계산 단위 테스트,
    라이브 엔진(트랜스포트 상태, 렌더 시간 위치 진행, 사이클, 라이브 노트→미터, 재생 중 리전 이동 재스케줄, load diff, MIDI 녹음).
 
+## M2 (계약 v2) — 완료
+1. **이펙트 매핑** — `EffectMapping`이 ARCHITECTURE.md 표와 일치(범위·곡선·기본값, `defaults`에 distortion 포함).
+   compressor attack 0.1–200 ms·release 10–3000 ms 로그, ratio 1–20 로그 → head room `30 dB / ratio`(0.5…30 dB)로 근사,
+   delay time 1–2000 ms 로그, 기본값 표 그대로. `EffectMappingTableTests`로 고정.
+2. **디스토션** — 프로세스 내 AUv3(`Effects/DistortionAudioUnit.swift`, `AVAudioUnitEffect`로 호스팅).
+   drive = 입력 이득 0…40 dB 후 tanh 소프트 클립, tone = 왜곡 신호에 2-pole 로우패스 1–12 kHz(로그), mix = dry/wet,
+   output = −24…+6 dB. 게인은 10 ms 스무딩, 렌더 중 할당·락 없음(파라미터는 원자 워드). 바이패스 지원.
+   렌더 테스트: drive 0 + mix 0 = 원음, drive↑ → 3차 고조파 증가, tone↓ → 고조파 감소, output 게인, 바이패스.
+3. **입력 장치** — CoreAudio로 입력 채널이 있는 장치 목록(`inputDevices`), 장치 목록·기본 입력 변경 리스너로 갱신.
+   **`inputDevices`는 시스템 기본 입력 장치를 항상 첫 번째로 둔다**(나머지는 HAL 순서).
+   `selectedInputDeviceID`는 nil = 시스템 기본을 따름(기본 장치 UID를 돌려주지 않음 → UI는 `inputDevices.first`를 기본으로 표시).
+   `selectInputDevice(id:)`: 없는 UID → `inputDeviceUnavailable` throw + 기본으로 복귀. 선택 장치가 사라지면
+   `onError`/`lastError`로 `inputDeviceUnavailable(uid)` 통지 후 기본으로 복귀. 녹음 중 입력이 바뀌면 그 시점에 테이크를 닫는다.
+   입력은 AVAudioEngine의 inputNode가 아니라 **전용 입력 AUHAL**(`Input/InputCapture.swift`)로 받는다 —
+   입력/출력 장치를 따로 고를 수 있고, 입력을 켜거나 바꿔도 재생 엔진이 재시작되지 않는다(M1의 "첫 녹음 시 엔진 재시작" 해소).
+   입력 장치는 오디오 트랙이 녹음 대기 중(마이크 권한 허용 시)이거나 녹음 중일 때만 연다.
+4. **트랙 입력 채널** — `Track.input` 모노(`firstChannel`) 또는 스테레오(`firstChannel`, `+1`) WAV(24-bit, 장치 샘플레이트).
+   범위 밖 → 채널 0(스테레오는 0/1, 1채널 장치면 0/0). 입력은 락 없는 링(`InputRing`)에 쌓이고 백그라운드 큐가 50 ms마다 파일로 기록.
+5. **입력 모니터링** — 녹음 대기 + `isInputMonitored` 오디오 트랙은 링을 읽는 소스 노드가 플레이어와 함께 이펙트 체인 앞에 합류
+   (이펙트·볼륨·팬·뮤트 적용). 장치 샘플레이트 → 엔진 샘플레이트 선형 보간, 지연 약 1024프레임 + 블록 1개.
+   녹음 대기 중인 오디오 트랙의 `meter(for:)`는 해당 입력 채널의 최신 블록 피크.
+6. **카운트인** — `startRecording()`이 `countInBars`마디(박자표 기준)만큼 앵커를 늦추고 클록이 그동안 마디 강세 클릭.
+   `transport.isCountingIn`은 첫 녹음 샘플 전까지 true, `position`은 녹음 시작 위치 유지. 리전 시작·길이는 카운트인 제외
+   (오디오 파일 앞부분은 `offsetSeconds`로 잘림).
+7. **페이드** — 오디오 리전 선형 페이드 인/아웃을 스케줄 조각에 곱함 → 재생·바운스 공통. 렌더 테스트.
+8. **파형/길이** — `waveformPeaks(file:)`: 백그라운드 계산, (해석된 경로 + 수정 시각) 키 캐시(최대 256개, 같은 파일 이전 버전 제거),
+   버킷당 256프레임, 채널 평균(mono-sum) min/max, `sampleRate`는 파일 샘플레이트. `audioFileDuration(at:)`: AVAudioFile로 길이(초).
+
+리드 요청: `LiveAudioEngine`이 v2 요구 사항을 모두 직접 구현하므로 `EngineContract.swift`의 임시
+`public extension AudioEngineControlling` 기본 구현은 삭제해도 된다(단, `SilentEngine`은 그 기본 구현에 의존하므로 함께 채워야 함).
+
+### M2 알려진 문제·주의
+- AUDynamicsProcessor attack 최소값이 1 ms라 표의 0.1–1 ms 구간은 1 ms로 클램프된다(표시 값과 실제 차이).
+- 모니터링 지연 약 25 ms(48 kHz). 입력·출력 장치 클록 드리프트는 창을 벗어나면 재동기(짧은 클릭 가능).
+- 녹음 중 장치 샘플레이트 변경은 처리하지 않는다(장치 재선택 필요).
+- 입력 테이크 파일은 녹음 시작(카운트인·60 ms 리드 포함) 시점부터 기록되므로 카운트인 길이만큼 앞부분이 파일에 남는다.
+- 하드웨어 테스트: `SORIDAW_HARDWARE_TESTS=1 swift test --filter "InputHardwareTests|testAudioRecordingWritesWAVIntoBundle"`
+  (이 머신에서 통과 확인).
+
 ## 미완료 / 범위 밖
 - 하드웨어 입력 녹음 테스트는 기본 건너뜀. `SORIDAW_HARDWARE_TESTS=1 swift test --filter testAudioRecordingWritesWAVIntoBundle`로 실행
   (이 머신에서는 통과 확인). 출력 장치가 없는 환경에서는 라이브 렌더 테스트 4개가 자동으로 건너뜀.
@@ -64,7 +104,6 @@
   볼륨·팬·뮤트·솔로·이펙트 파라미터 변경은 끊김 없음.
 - 재생 중 오디오 리전을 편집하면 그 트랙 플레이어만 60 ms 뒤 지점부터 재시작(짧은 공백 가능).
 - 녹음 지연 보정은 Core Audio가 보고하는 `presentationLatency` 기반의 근사치(장치/드라이버에 따라 수 ms 오차 가능).
-- 첫 오디오 녹음 시 입력 노드를 활성화하려고 엔진을 한 번 재시작한다(이후 녹음은 재시작 없음).
 - 출력 장치가 없어 엔진이 시작되지 않으면 트랜스포트 상태는 바뀌지만 소리는 나지 않는다(`lastError`로 통지).
 - 극단적으로 짧은 사이클(수십 샘플 미만)은 보충 1회당 512조각 제한 때문에 오디오 리전이 끊길 수 있다.
 - 오디오 파일은 메모리에 디코드해 캐시하므로 매우 긴 파일은 메모리를 많이 쓴다.
