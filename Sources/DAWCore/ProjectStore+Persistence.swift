@@ -137,12 +137,23 @@ extension ProjectStore {
         var p = project
         for ti in p.tracks.indices {
             for ri in p.tracks[ti].regions.indices {
-                if case let .audio(file, offset) = p.tracks[ti].regions[ri].content, let new = renames[file] {
-                    p.tracks[ti].regions[ri].content = .audio(file: new, offsetSeconds: offset)
+                p.tracks[ti].regions[ri].content = renamed(p.tracks[ti].regions[ri].content, renames)
+                let takes = p.tracks[ti].regions[ri].takes
+                if !takes.isEmpty {
+                    p.tracks[ti].regions[ri].takes = takes.map { take in
+                        var t = take
+                        t.content = renamed(take.content, renames)
+                        return t
+                    }
                 }
             }
         }
         return p
+    }
+
+    private static func renamed(_ content: RegionContent, _ renames: [String: String]) -> RegionContent {
+        guard case let .audio(file, offset) = content, let new = renames[file] else { return content }
+        return .audio(file: new, offsetSeconds: offset)
     }
 
     // MARK: Open
@@ -223,12 +234,14 @@ extension ProjectStore {
 
     // MARK: Audio references
 
-    /// Unique audio file names referenced by any region, in first-use order.
+    /// Unique audio file names referenced by any region or take, in first-use order.
     static func referencedAudioFiles(in project: Project) -> [String] {
         var seen = Set<String>(), out: [String] = []
         for t in project.tracks {
             for r in t.regions {
-                if case let .audio(file, _) = r.content, seen.insert(file).inserted { out.append(file) }
+                for content in [r.content] + r.takes.map(\.content) {
+                    if case let .audio(file, _) = content, seen.insert(file).inserted { out.append(file) }
+                }
             }
         }
         return out

@@ -120,7 +120,12 @@ extension Region {
         r.start = newStart
         r.length = length + d
         r.content = shifted(content)
-        r.takes = takes.map { var t = $0; t.content = shifted(t.content); return t }
+        r.takes = takes.map { take in
+            var t = take
+            t.content = shifted(take.content)
+            t.midiControllers = take.midiControllers.map { var e = $0; e.tick += d; return e }
+            return t
+        }
         r.compSegments = compSegments.map { var s = $0; s.start += d; return s }
         r.midiControllers = midiControllers.map { var e = $0; e.tick += d; return e }
         return r
