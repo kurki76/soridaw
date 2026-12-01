@@ -29,52 +29,12 @@ extension TimelineRenderer {
 
     private func drawAutomation(_ ctx: inout GraphicsContext, lane: AutomationLane, track: Track,
                                 frame: (y: CGFloat, height: CGFloat), size: CGSize, from: Tick, to: Tick) {
-        let geo = AutomationGeometry(scale: geometry.scale, top: frame.y - origin.y, height: frame.height)
         var points = lane.points
         if case let .automation(id, previewPoints) = preview, id == lane.id { points = previewPoints }
-        let selection = automationSelection?.laneID == lane.id ? automationSelection : nil
-        let ink = lane.isEnabled ? palette.color(.automation) : palette.secondaryText
-
-        if let range = selection?.range {
-            let x0 = geometry.scale.x(range.lowerBound) - origin.x, x1 = geometry.scale.x(range.upperBound) - origin.x
-            ctx.fill(Path(CGRect(x: x0, y: geo.top, width: max(1, x1 - x0), height: frame.height - 1)),
-                     with: .color(palette.color(.selectionFill, opacity: 0.18)))
-        }
-
-        let vertices = AutomationGeometry.vertices(points, from: from, to: to)
-        guard !vertices.isEmpty else {
-            ctx.draw(Text("클릭해서 점 추가").font(SoriFont.caption).foregroundColor(palette.secondaryText),
-                     at: CGPoint(x: 8, y: geo.top + frame.height / 2), anchor: .leading)
-            return
-        }
-        var line = Path()
-        for (i, v) in vertices.enumerated() {
-            let p = CGPoint(x: geometry.scale.x(v.tick) - origin.x, y: geo.y(v.value))
-            if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
-        }
-        var area = line
-        let bottom = geo.top + frame.height - 1
-        area.addLine(to: CGPoint(x: geometry.scale.x(vertices.last!.tick) - origin.x, y: bottom))
-        area.addLine(to: CGPoint(x: geometry.scale.x(vertices[0].tick) - origin.x, y: bottom))
-        area.closeSubpath()
-        ctx.fill(area, with: .color(ink.opacity(0.12)))
-        ctx.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 1.5, dash: lane.isEnabled ? [] : [4, 3]))
-
-        let s = AutomationGeometry.pointSize
-        let margin = geometry.scale.tick(s)
-        for (i, p) in points.enumerated() where p.tick >= from - margin && p.tick <= to + margin {
-            let c = CGPoint(x: geometry.scale.x(p.tick) - origin.x, y: geo.y(p.value))
-            let rect = CGRect(x: c.x - s / 2, y: c.y - s / 2, width: s, height: s)
-            // Hold points are squares, linear points circles — the shape carries the curve, not only colour.
-            let shape = p.curve == .hold ? Path(rect) : Path(ellipseIn: rect)
-            let isSelected = selection?.pointIndex == i
-            ctx.fill(shape, with: .color(isSelected ? palette.accent : palette.panel))
-            ctx.stroke(shape, with: .color(isSelected ? palette.accent : ink), lineWidth: 1.2)
-            if isSelected {
-                ctx.draw(Text(AutomationTargets.format(p.value, target: lane.target, track: track))
-                    .font(SoriFont.captionNumber).foregroundColor(palette.text),
-                         at: CGPoint(x: c.x + 6, y: max(geo.top + 7, c.y - 8)), anchor: .leading)
-            }
+        let painter = AutomationLanePainter(scale: geometry.scale, originX: origin.x, palette: palette)
+        painter.draw(&ctx, lane: lane, points: points, top: frame.y - origin.y, height: frame.height,
+                     selection: automationSelection, from: from, to: to) {
+            AutomationTargets.format($0, target: lane.target, track: track)
         }
     }
 

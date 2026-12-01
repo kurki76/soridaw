@@ -152,11 +152,11 @@ public struct SoriSession {
     /// Errors (including formats the engine does not support yet) surface in the window's alert.
     public func export(_ settings: ExportSettings) {
         guard !ui.isBouncing else { return }
-        if let problem = settings.problem(project: store.project, transport: transport, punch: ui.punch) {
+        if let problem = settings.problem(project: store.project, transport: transport, punch: punch) {
             ui.errorMessage = problem
             return
         }
-        guard let range = settings.ticks(project: store.project, transport: transport, punch: ui.punch) else { return }
+        guard let range = settings.ticks(project: store.project, transport: transport, punch: punch) else { return }
         let format = settings.format.format
         let destination = settings.stems
             ? ProjectFilePanels.chooseStemFolder()

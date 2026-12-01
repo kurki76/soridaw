@@ -61,3 +61,28 @@ enum RulerPunch {
         return t1 > t0 ? PunchRange(isEnabled: true, start: t0, end: t1) : nil
     }
 }
+
+extension PunchRange {
+    /// The saved range (`project.punch`) as the UI value.
+    public init(_ settings: PunchSettings) {
+        self.init(isEnabled: settings.isEnabled, start: settings.start, end: settings.end)
+    }
+
+    public var settings: PunchSettings { PunchSettings(isEnabled: isEnabled, start: start, end: end) }
+
+    /// True for the never-set v3.2 default (off, 0…16 beats). The ruler hides it and enabling it
+    /// picks a range from the cycle or the playhead instead.
+    public var isUnset: Bool { self == PunchRange(PunchSettings()) }
+}
+
+extension ProjectStore {
+    /// Saves the punch range as one undo step.
+    ///
+    /// Adapter for core-model's `ProjectStore.setPunch(_ settings: PunchSettings)` (M3 wrap-up, one undo
+    /// step, start < end corrected), which is not on this branch yet. Once it is merged, replace the body
+    /// with `setPunch(settings)`; every call site already goes through here.
+    func arrangeSetPunch(_ settings: PunchSettings) {
+        guard project.punch != settings, settings.end > settings.start else { return }
+        apply("Set Punch") { $0.punch = settings }
+    }
+}

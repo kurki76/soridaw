@@ -80,8 +80,21 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
             ui.automationTrackIDs = []
             ui.expandedTakeRegionIDs = []
             ui.automationSelection = nil
-            ui.automationWriteTrackID = nil
+            ui.automationWriteOwner = nil
+            ui.isLatchPassHeld = false
             connectEngine()
+        }
+        // Saved punch range → engine on open/switch (connectEngine) and whenever it changes (edits, undo/redo).
+        .onChange(of: store.project.punch) { _, _ in session.syncEnginePunch() }
+        // A latch pass held after its control was released closes when playback stops by itself.
+        .task(id: ui.isLatchPassHeld) { await watchHeldLatchPass(session) }
+    }
+
+    /// Polls the transport (~30 Hz, like the transport bar) while a latch pass is held open.
+    private func watchHeldLatchPass(_ session: SoriSession) async {
+        while ui.isLatchPassHeld, !Task.isCancelled {
+            if session.closeLatchPassIfStopped() { return }
+            try? await Task.sleep(for: .milliseconds(33))
         }
     }
 
@@ -97,6 +110,7 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
         // The working bundle is the staging folder before the first save, so recordings and
         // imported audio made before saving still resolve (and move into the bundle on save).
         engine.load(project: store.project, bundleURL: store.workingBundleURL)
+        session.syncEnginePunch()
     }
 
     private var bouncingBadge: some View {

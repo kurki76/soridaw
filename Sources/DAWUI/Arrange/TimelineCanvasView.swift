@@ -59,7 +59,7 @@ struct TimelineCanvasView: View {
         let ids = store.selection.regionIDs
         let session = SoriSession(store: store, engine: engine, ui: ui)
         if let sel = ui.automationSelection {
-            automationMenu(sel, session: session)
+            ArrangeAutomationMenuItems(session: session, selection: sel)
             Divider()
         }
         if let region = session.selectedTakeRegion {
@@ -83,15 +83,6 @@ struct TimelineCanvasView: View {
             .disabled(ids.isEmpty)
     }
 
-    @ViewBuilder private func automationMenu(_ sel: AutomationSelection, session: SoriSession) -> some View {
-        Button(sel.range != nil ? "선택 구간의 오토메이션 지우기" : "선택한 점 삭제") { session.eraseAutomationSelection() }
-            .disabled(sel.range == nil && sel.pointIndex == nil)
-        Button("곡선: 직선") { session.setAutomationCurve(.linear) }
-            .disabled(sel.range == nil && sel.pointIndex == nil)
-        Button("곡선: 유지 (계단)") { session.setAutomationCurve(.hold) }
-            .disabled(sel.range == nil && sel.pointIndex == nil)
-    }
-
     @ViewBuilder private func takeMenu(_ region: Region, session: SoriSession) -> some View {
         Button(ui.expandedTakeRegionIDs.contains(region.id) ? "테이크 접기" : "테이크 펼치기") {
             session.toggleTakes(regionID: region.id)
@@ -109,5 +100,21 @@ struct TimelineCanvasView: View {
             }
         }
         Button("컴프 평탄화") { session.flattenTakes(regionID: region.id) }
+    }
+}
+
+/// Context-menu items for the selected automation point or range (track, bus or master lane).
+struct ArrangeAutomationMenuItems: View {
+    let session: SoriSession
+    let selection: AutomationSelection
+
+    var body: some View {
+        let isEmpty = selection.range == nil && selection.pointIndex == nil
+        Button(selection.range != nil ? "선택 구간의 오토메이션 지우기" : "선택한 점 삭제") { session.eraseAutomationSelection() }
+            .disabled(isEmpty)
+        Button("곡선: 직선") { session.setAutomationCurve(.linear) }
+            .disabled(isEmpty)
+        Button("곡선: 유지 (계단)") { session.setAutomationCurve(.hold) }
+            .disabled(isEmpty)
     }
 }

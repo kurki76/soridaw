@@ -51,6 +51,10 @@ public enum SoriLayout {
     public static let takeRowHeight: CGFloat = 26
     /// One automation lane under a track.
     public static let automationLaneHeight: CGFloat = 52
+    /// Title bar of the bus & master automation section under the tracks.
+    public static let busSectionHeaderHeight: CGFloat = 22
+    /// Lanes the bus & master section shows before it scrolls.
+    public static let busSectionMaxVisibleLanes = 3
 }
 
 public extension View {

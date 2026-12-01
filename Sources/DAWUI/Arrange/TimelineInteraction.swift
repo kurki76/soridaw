@@ -14,8 +14,7 @@ final class TimelineInteraction {
         case fade(id: UUID, edge: TimelineHit.Zone, geometry: FadeGeometry)
         case rubberBand(origin: CGPoint, base: Set<UUID>)
         case lane(trackIndex: Int, origin: CGPoint)
-        case automationPoint(trackID: UUID, laneID: UUID, index: Int, original: [AutomationPoint], geometry: AutomationGeometry)
-        case automationLane(trackID: UUID, laneID: UUID, origin: CGPoint, geometry: AutomationGeometry)
+        case automation(AutomationLaneEdit)
         case take(regionID: UUID, takeID: UUID, originTick: Tick)
     }
 
@@ -126,16 +125,10 @@ final class TimelineInteraction {
             session = .rubberBand(origin: origin, base: shift ? store.selection.regionIDs : [])
             rubberBand(from: origin, to: current, base: shift ? store.selection.regionIDs : [], store: store, ui: ui)
 
-        case let .automationPoint(trackID, laneID, index, original, geo):
-            let tick = ui.snap.snap(original[index].tick + ui.scale.tick(dx), in: project, bypass: bypassSnap)
-            let points = AutomationGeometry.moved(original, index: index, toTick: tick, value: geo.value(atY: current.y))
-            preview = .automation(laneID: laneID, points: points)
-            ui.automationSelection = AutomationSelection(trackID: trackID, laneID: laneID, pointIndex: index)
-
-        case let .automationLane(trackID, laneID, origin, _):
-            let a = ui.snap.snap(ui.scale.tick(min(origin.x, current.x)), in: project, bypass: bypassSnap)
-            let b = ui.snap.snap(ui.scale.tick(max(origin.x, current.x)), in: project, bypass: bypassSnap)
-            ui.automationSelection = AutomationSelection(trackID: trackID, laneID: laneID, range: b > a ? a...b : nil)
+        case let .automation(edit):
+            if let points = edit.drag(to: current, dx: dx, project: project, ui: ui, bypassSnap: bypassSnap) {
+                preview = .automation(laneID: edit.laneID, points: points)
+            }
 
         case let .take(regionID, takeID, originTick):
             guard let region = store.region(id: regionID)?.region else { return }
@@ -157,16 +150,11 @@ final class TimelineInteraction {
         store.selection.trackID = track.id
         switch row {
         case let .automation(laneID):
-            guard let lane = track.automation.first(where: { $0.id == laneID }),
-                  let frame = geometry.lanes.frame(of: row, track: ti) else { return }
+            guard let frame = geometry.lanes.frame(of: row, track: ti) else { return }
             store.selection.regionIDs = []
             let geo = AutomationGeometry(scale: ui.scale, top: frame.y, height: frame.height)
-            if let index = geo.pointIndex(near: p, in: lane.points) {
-                session = .automationPoint(trackID: track.id, laneID: laneID, index: index, original: lane.points, geometry: geo)
-                ui.automationSelection = AutomationSelection(trackID: track.id, laneID: laneID, pointIndex: index)
-            } else {
-                session = .automationLane(trackID: track.id, laneID: laneID, origin: p, geometry: geo)
-            }
+            session = AutomationLaneEdit(owner: .track(track.id), laneID: laneID, geometry: geo, at: p,
+                                         store: store, ui: ui).map(Session.automation)
         case let .take(index):
             ui.automationSelection = nil
             let tick = ui.scale.tick(p.x)
@@ -180,26 +168,16 @@ final class TimelineInteraction {
     private func clickSubRow(store: ProjectStore, ui: ArrangeViewState, now: TimeInterval,
                              isDouble: (UUID?, Int?) -> Bool) {
         switch session {
-        case let .automationPoint(trackID, laneID, index, _, _):
-            if isDouble(laneID, index) {
+        case let .automation(edit):
+            let bypass = NSEvent.modifierFlags.contains(.command)
+            if let index = edit.pointIndex {
+                let double = isDouble(edit.laneID, index)
+                edit.click(isDouble: double, store: store, ui: ui, bypassSnap: bypass)
+                lastClick = double ? nil : (edit.laneID, index, now)
+            } else {
                 lastClick = nil
-                var points = store.automationLane(owner: .track(trackID), laneID: laneID)?.points ?? []
-                guard points.indices.contains(index) else { return }
-                points.remove(at: index)
-                store.setAutomationPoints(owner: .track(trackID), laneID: laneID, points)
-                ui.automationSelection = nil
-                return
+                edit.click(isDouble: false, store: store, ui: ui, bypassSnap: bypass)
             }
-            lastClick = (laneID, index, now)
-        case let .automationLane(trackID, laneID, origin, geo):
-            lastClick = nil
-            guard let lane = store.automationLane(owner: .track(trackID), laneID: laneID) else { return }
-            let tick = ui.snap.snap(ui.scale.tick(origin.x), in: store.project, bypass: NSEvent.modifierFlags.contains(.command))
-            let curve = lane.points.last { $0.tick <= tick }?.curve ?? .linear
-            store.addAutomationPoint(owner: .track(trackID), laneID: laneID,
-                                     AutomationPoint(tick: tick, value: geo.value(atY: origin.y), curve: curve))
-            let index = store.automationLane(owner: .track(trackID), laneID: laneID)?.points.lastIndex { $0.tick == tick }
-            ui.automationSelection = AutomationSelection(trackID: trackID, laneID: laneID, pointIndex: index)
         case let .take(regionID, takeID, _):
             if isDouble(takeID, nil) {
                 lastClick = nil
@@ -258,9 +236,8 @@ final class TimelineInteraction {
             guard fadeIn != fades.fadeIn || fadeOut != fades.fadeOut else { return }
             store.setRegionFades(id: id, fadeIn: fadeIn, fadeOut: fadeOut)
 
-        case let (.automationPoint(trackID, laneID, _, original, _), .automation(_, points)):
-            guard points != original else { return }
-            store.setAutomationPoints(owner: .track(trackID), laneID: laneID, points)
+        case let (.automation(edit), .automation(_, points)):
+            edit.commit(points, store: store)
 
         case let (.take(regionID, _, _), .comp(_, takeID, start, end)):
             guard let region = store.region(id: regionID)?.region else { return }
@@ -306,7 +283,7 @@ final class TimelineInteraction {
             if !shift { store.selection.regionIDs = [] }
             lastClick = nil
 
-        case .automationPoint, .automationLane, .take:
+        case .automation, .take:
             clickSubRow(store: store, ui: ui, now: now, isDouble: isDouble)
 
         case .resize, .fade, nil:
