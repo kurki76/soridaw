@@ -70,13 +70,39 @@
 - 테스트: DAWUITests(Swift Testing) 47개 13개 스위트. 새 파일 `Tests/DAWUITests/EditorsIntegrationTests.swift`
   (LiveEdit 실행취소 1단계·전이, 도크 알림 store 필터, 디스토션 표).
 
+## M2 2단계 — 입력·페이드·믹서 입력 표시
+- **인스펙터 — 오디오 트랙 `입력` 섹션** (`TrackInputSection`, `InputChannels`):
+  - 채널 선택: 모노 `입력 N`(장치 채널 전부), 스테레오 `입력 N–N+1`(1–2, 3–4 … 짝, 남는 홀수 채널 제외).
+  - 장치: `selectedInputDeviceID`와 같은 id의 장치, nil이면 목록의 첫 장치(시스템 기본으로 간주).
+    목록이 비었거나 id를 못 찾거나 채널 0개면 채널 1–2를 보여 주고 "장치 정보 없음"이라고 적는다. 2초마다 다시 읽는다.
+  - 현재 입력이 장치에 없으면(범위 밖) 목록 끝에 `입력 N (장치에 없음)`으로 남겨 선택이 사라지지 않는다.
+  - 스테레오 토글: 채널이 2개 미만이면 비활성. 바꿀 때 장치 범위 안의 짝/채널로 맞춘다. 입력 모니터링 토글.
+  - **공개 API**: `InspectorView.init(store:engine:)` 추가(`engine`은 `(any AudioEngineControlling)?`). `init(store:)`은 그대로(장치 정보 없음).
+    → 리드: `SoriDAWApp`에서 `InspectorView(store: store, engine: engine)`로 바꿔야 장치 채널이 보인다.
+- **인스펙터 — 오디오 리전 페이드**: `페이드 인`/`페이드 아웃`(ms) 입력 → `setRegionFades`(실행취소 1단계).
+  한쪽을 고치면 다른 쪽은 그대로 두고 고친 값을 남은 길이로 제한한다(스토어가 둘 다 비율 축소하지 않도록).
+  커밋 뒤 필드는 스토어가 실제로 저장한 값을 보여 준다. 합계 한도(리전 길이 ms) 안내. MIDI 리전에는 없음.
+  - `CommitTextField.onCommit`이 `(String) -> String?`로 바뀜(nil = 거부, 문자열 = 커밋 뒤 표시할 값). 이름·시작·길이도 저장된 값을 표시한다.
+- **믹서**: 녹음 대기 중인 오디오 트랙 스트립에 `입력 N` 라벨과 모니터링 버튼(귀 아이콘 + 켬/끔 글자). 다른 스트립도 같은 높이를 비워 두어 페이더 위치가 맞는다. 미터는 엔진 값 그대로.
+- **피아노롤 · MIDI 키보드 확인**: 엔진은 noteOn마다 보이스를 하나 만들고 noteOff는 같은 음의 가장 오래된 보이스를 놓으므로,
+  각 소스가 자기 on/off를 짝 맞추면 겹쳐도 걸린 음이 생기지 않는다. 피아노롤 쪽 구멍 두 개를 막았다.
+  - 건반·노트 클릭 미리듣기가 시작한 트랙을 기억해(`HeldNotes`) noteOff를 그 트랙으로 보낸다. 누른 채 리전/트랙이 바뀌어도 걸리지 않는다.
+  - 노트 클릭 미리듣기(180 ms)는 녹음 중에는 울리지 않는다(엔진이 테이크에 기록하므로). 건반은 라이브 입력이라 녹음 중에도 동작·기록된다.
+- 테스트: DAWUITests(Swift Testing) 66개 18개 스위트(신규 19개, `Tests/DAWUITests/EditorsInputTests.swift`):
+  ms↔초 변환·파싱, 한쪽 페이드 편집 제한, 스토어 클램프 값 표시·실행취소, 채널 목록(모노/스테레오/빈 목록/범위 밖), 장치 선택 규칙,
+  스테레오 전환, 모니터링 토글 → 스토어, 스트립 표시 조건, HeldNotes. 전체 `swift test` 통과.
+- 확인: 앱 실행 OK. 녹음 대기 오디오 트랙을 선택한 인스펙터·믹서를 오프스크린 렌더로 확인했다.
+
 ## 미완료 / 다른 워크스페이스 의존
-- M2 2단계(오디오 트랙 입력 채널·모니터링, 페이드 ms 입력, 믹서 입력 표시)는 core-model API 이후 진행한다.
+- 리드: `InspectorView(store:engine:)` 연결(`Sources/SoriDAW/SoriDAWApp.swift`).
+- audio-engine: `inputDevices`가 아직 기본값(빈 목록). `selectedInputDeviceID == nil`일 때 UI는 목록의 첫 장치를 시스템 기본으로 본다 →
+  기본 입력 장치를 목록 맨 앞에 두거나, 실제 기본 장치 id를 알려 주는 방식이 필요하다. 장치 선택 UI(`selectInputDevice`)는 이 단계 범위 밖(환경설정 쪽 제안).
 - 앱의 `PianoRollBridge` 삭제는 리드 몫(`Sources/SoriDAW/`).
 - 이펙트 단위 표는 ARCHITECTURE.md에 확정됨. audio-engine `EffectMapping` 정렬은 audio-engine 항목.
 - `DockView`는 소유 경로 제약 때문에 `Sources/DAWUI/Mixer/DockView.swift`에 있다.
 
 ## 알려진 문제
+- 장치 목록은 엔진이 변경을 알려 주지 않아 인스펙터가 2초마다 다시 읽는다. 믹서 입력 라벨은 장치와 비교하지 않는다(범위 밖 표시는 인스펙터만).
 - 피아노롤은 `ScrollView` 대신 직접 스크롤한다. macOS에서 ScrollView 콘텐츠 위치가 스크롤 중 보고되지 않아 캔버스가 화면 밖에 그려졌기 때문이다.
   그래서 스크롤 막대가 없다(휠·트랙패드·확대 슬라이더로 이동).
 - 피아노롤 단축키(Delete, ⌘C 등)는 포커스가 있을 때 `onKeyPress`로 받는다. 메뉴(`SoriCommands`)에 같은 단축키가 있으면 메뉴가 먼저 가져갈 수 있다.
