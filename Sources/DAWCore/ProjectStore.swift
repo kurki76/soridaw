@@ -291,8 +291,9 @@ public final class ProjectStore {
         mutateRegion(id: id, actionName: actionName, resolveOverlaps: false, change)
     }
 
-    /// Applies `change` to one region, then keeps its fades within its length: a moved left edge
-    /// (left trim) shortens the fade-in first, a moved right edge the fade-out.
+    /// Applies `change` to one region, then keeps its comp inside its length (an active take keeps
+    /// covering a resized region) and its fades within its length: a moved left edge (left trim)
+    /// shortens the fade-in first, a moved right edge the fade-out.
     func mutateRegion(id: UUID, actionName: String, resolveOverlaps: Bool, _ change: (inout Region) -> Void) {
         apply(actionName, overlapWinners: resolveOverlaps ? [id] : []) { p in
             for ti in p.tracks.indices {
@@ -302,7 +303,7 @@ public final class ProjectStore {
                     change(&r)
                     let edge: RegionEdge? = r.start != old.start && r.end == old.end ? .leading
                         : r.start == old.start && r.end != old.end ? .trailing : nil
-                    p.tracks[ti].regions[ri] = r.clampingFades(in: p, moved: edge)
+                    p.tracks[ti].regions[ri] = r.keepingCompConsistent(with: old).clampingFades(in: p, moved: edge)
                     return
                 }
             }
