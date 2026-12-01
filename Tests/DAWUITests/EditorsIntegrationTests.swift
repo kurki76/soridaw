@@ -60,3 +60,21 @@ struct LiveEditTests {
         #expect(log == ["begin", "change 1", "change 2", "end"])
     }
 }
+
+@Suite("DockView open requests")
+@MainActor
+struct DockOpenRequestTests {
+    @Test("soriOpenPianoRoll is accepted only for the dock's own store")
+    func matchesStore() {
+        let store = ProjectStore()
+        let other = ProjectStore()
+        let id = UUID()
+        let info = [SoriNotificationKey.regionID: id]
+        let mine = Notification(name: .soriOpenPianoRoll, object: store, userInfo: info)
+        let theirs = Notification(name: .soriOpenPianoRoll, object: other, userInfo: info)
+        let noID = Notification(name: .soriOpenPianoRoll, object: store, userInfo: nil)
+        #expect(DockView.regionID(fromOpenRequest: mine, for: store) == id)
+        #expect(DockView.regionID(fromOpenRequest: theirs, for: store) == nil)
+        #expect(DockView.regionID(fromOpenRequest: noID, for: store) == nil)
+    }
+}

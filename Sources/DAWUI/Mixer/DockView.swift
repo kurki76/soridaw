@@ -10,9 +10,9 @@ public enum DockTab: String, CaseIterable, Identifiable, Sendable {
 
 /// Bottom dock content for `RootView`: Piano Roll / Mixer tabs.
 ///
-/// The piano roll shows the selected MIDI region (or the last one shown). Post
-/// `DockView.openPianoRoll` with the region's `UUID` as `object` to switch to it
-/// (arrange-ui uses this on region double-click).
+/// The piano roll shows the selected MIDI region (or the last one shown). It switches to a region on
+/// `.soriOpenPianoRoll` (posted by the arrange view on double-click; only for this dock's store) and on
+/// `DockView.openPianoRoll` with the region's `UUID` as `object`.
 public struct DockView: View {
     public static let openPianoRoll = Notification.Name("SoriDAW.DockView.openPianoRoll")
 
@@ -62,11 +62,25 @@ public struct DockView: View {
         }
         .background(SoriColor.background)
         .onReceive(NotificationCenter.default.publisher(for: Self.openPianoRoll)) { note in
-            guard let id = note.object as? UUID, store.region(id: id) != nil else { return }
-            pinnedRegionID = id
-            store.selection.regionIDs = [id]
-            tab.wrappedValue = .pianoRoll
+            if let id = note.object as? UUID { open(id) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .soriOpenPianoRoll)) { note in
+            if let id = Self.regionID(fromOpenRequest: note, for: store) { open(id) }
+        }
+    }
+
+    /// Region of a `.soriOpenPianoRoll` notification, or nil when it was posted for another store
+    /// (another window) or carries no region id.
+    static func regionID(fromOpenRequest note: Notification, for store: ProjectStore) -> UUID? {
+        guard let sender = note.object as? ProjectStore, sender === store else { return nil }
+        return note.userInfo?[SoriNotificationKey.regionID] as? UUID
+    }
+
+    private func open(_ id: UUID) {
+        guard store.region(id: id) != nil else { return }
+        pinnedRegionID = id
+        if store.selection.regionIDs != [id] { store.selection.regionIDs = [id] }
+        tab.wrappedValue = .pianoRoll
     }
 
     private var tabBar: some View {
