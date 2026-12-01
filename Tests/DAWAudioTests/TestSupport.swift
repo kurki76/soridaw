@@ -98,3 +98,11 @@ enum Analysis {
         return 2 * power.squareRoot() / Double(samples.count)
     }
 }
+
+enum AVAudioFormatFactory {
+    static let stereo = AVAudioFormat(standardFormatWithSampleRate: Fixture.sampleRate, channels: 2)!
+}
+
+enum AVAudioTimeHost {
+    static func ticks(forSeconds seconds: Double) -> UInt64 { AVAudioTime.hostTime(forSeconds: seconds) }
+}
