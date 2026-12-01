@@ -78,8 +78,8 @@
 - 스토어의 `onChange`는 앱이 `RootView`보다 먼저 연결한다(`EngineWiring.wire`). 엔진에는 `workingBundleURL`을 넘긴다
   (저장 전에는 스테이징 번들 → 녹음·가져온 오디오가 첫 저장 때 번들로 복사됨).
 - ⌘O로 연 스토어도 `SoriCommands(onOpen:)`에서 같은 방식으로 연결한 뒤 교체한다.
-- 리전 더블클릭: arrange가 `.soriOpenPianoRoll`(userInfo `regionID`)을 보내면 앱의 `PianoRollBridge`가
-  `DockView.openPianoRoll`(object `UUID`)로 다시 보낸다. 두 쪽이 한 이름으로 합쳐지면 브리지를 지운다.
+- 리전 더블클릭: arrange가 `.soriOpenPianoRoll`(object 스토어, userInfo `regionID`)을 보내고 DockView가 직접 받는다
+  (같은 스토어일 때만). `DockView.openPianoRoll`(object `UUID`)도 계속 지원.
 - MIDI 키보드: `MIDIInput`이 모든 CoreMIDI 소스를 연결하고 노트를 대상 트랙에 보낸다.
   대상 = 선택된 악기 트랙 → 녹음 대기인 첫 악기 트랙 → 첫 악기 트랙. 녹음은 엔진의 `noteOn/noteOff` 기록 경로를 그대로 쓴다.
 - 앱 번들·권한은 `docs/APP_PACKAGING.md`.

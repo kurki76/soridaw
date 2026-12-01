@@ -20,10 +20,10 @@ main에 네 브랜치를 병합하고 앱을 연결했다. 각 워크스페이�
 - [ ] 더블클릭 시 `DockView.openPianoRoll`(object: `UUID`)도 함께 보내면 앱의 `PianoRollBridge`를 지울 수 있다.
 
 ## editors-ui
-- [ ] `Inspector/EditorStyle.swift`의 지역 상수를 `Theme/` 토큰(`SoriColor`, `ThemePalette`, `TrackPalette`, `SoriFont` 등)으로 교체.
+- [x] (9481e86) `Inspector/EditorStyle.swift`의 지역 상수를 `Theme/` 토큰(`SoriColor`, `ThemePalette`, `TrackPalette`, `SoriFont` 등)으로 교체.
   현재 화면에서 어레인지는 라이트, 도크·인스펙터는 다크로 고정되어 섞여 보인다.
-- [ ] `NoteGrid`·`BarBeatTick`을 core-model `TimeGrid`로 교체. 페이더·팬·슬라이더는 `beginGesture`/`endGesture`로 드래그 중 실시간 반영.
-- [ ] `.soriOpenPianoRoll`(userInfo `regionID`)을 직접 받도록 바꾸면 브리지를 지울 수 있다(arrange-ui 항목과 둘 중 하나만).
+- [x] (5908d7e, 9357c18) `NoteGrid`·`BarBeatTick`을 core-model `TimeGrid`로 교체. 페이더·팬·슬라이더는 `beginGesture`/`endGesture`로 드래그 중 실시간 반영.
+- [x] (1b59856, 리드가 브리지 삭제) `.soriOpenPianoRoll`(userInfo `regionID`)을 직접 받도록 바꾸면 브리지를 지울 수 있다(arrange-ui 항목과 둘 중 하나만).
 
 ## core-model
 - [x] `audio-engine-unsaved-recordings.md`: 스테이징 번들(`workingBundleURL`)로 이미 해결됨. 엔진이 그 URL로 로드되면

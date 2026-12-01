@@ -28,9 +28,6 @@ struct SoriDAWApp: App {
             } inspector: {
                 InspectorView(store: store)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .soriOpenPianoRoll)) { note in
-                PianoRollBridge.forward(note)
-            }
             .task { startMIDI() }
         }
         .commands {
