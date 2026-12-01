@@ -50,13 +50,9 @@ struct TimelineCanvasView: View {
         let ids = store.selection.regionIDs
         Button("재생헤드에서 자르기") { onSplit() }
         Button("음소거 전환") {
-            store.apply("Mute Regions") { p in
-                for ti in p.tracks.indices {
-                    for ri in p.tracks[ti].regions.indices where ids.contains(p.tracks[ti].regions[ri].id) {
-                        p.tracks[ti].regions[ri].isMuted.toggle()
-                    }
-                }
-            }
+            // Mixed selection → mute all; all muted → unmute all.
+            let allMuted = ids.allSatisfy { store.region(id: $0)?.region.isMuted == true }
+            store.setRegionMuted(ids: ids, !allMuted)
         }
         .disabled(ids.isEmpty)
         Divider()

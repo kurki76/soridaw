@@ -77,10 +77,13 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
         let engine = engine
         if store.onChange == nil {
             store.onChange = { [weak store] project in
-                engine.load(project: project, bundleURL: store?.bundleURL)
+                guard let store else { return }
+                engine.load(project: project, bundleURL: store.workingBundleURL)
             }
         }
-        engine.load(project: store.project, bundleURL: store.bundleURL)
+        // The working bundle is the staging folder before the first save, so recordings and
+        // imported audio made before saving still resolve (and move into the bundle on save).
+        engine.load(project: store.project, bundleURL: store.workingBundleURL)
     }
 
     private var bouncingBadge: some View {

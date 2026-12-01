@@ -65,12 +65,10 @@ public struct SoriSession {
             ids = RegionEdits.regionsCrossing(tick, in: track)
         }
         guard !ids.isEmpty else { return }
-        let undo = store.undoManager
-        undo.beginUndoGrouping()
+        // One undo step for the whole split, however many regions it touches.
+        store.beginGesture("Split Region")
         for id in ids { store.splitRegion(id: id, at: tick) }
-        // ProjectStore turns groupsByEvent off, so the name must be set while the group is open.
-        undo.setActionName("Split Region")
-        undo.endUndoGrouping()
+        store.endGesture()
     }
 
     public func deleteSelection() {
@@ -112,6 +110,8 @@ public struct SoriSession {
         if case .midi = store.region(id: id)?.region.content {
             ui.pianoRollRegionID = id
             ui.isDockVisible = true
+            // The dock (editors-ui) listens for this one directly.
+            NotificationCenter.default.post(name: DockView.openPianoRoll, object: id)
         }
         NotificationCenter.default.post(name: .soriOpenPianoRoll, object: store,
                                         userInfo: [SoriNotificationKey.regionID: id])

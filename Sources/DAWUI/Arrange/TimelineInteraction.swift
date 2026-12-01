@@ -126,9 +126,15 @@ final class TimelineInteraction {
                 return p.start != r.start || store.project.tracks[p.trackIndex].id != tid
             }
             guard moved || copy else { return }
+            let staysOnTracks = placements.allSatisfy { id, p in
+                store.region(id: id)?.trackID == store.project.tracks[p.trackIndex].id
+            }
             if !copy, ids.count == 1, let (id, p) = placements.first {
                 store.moveRegion(id: id, toTrack: store.project.tracks[p.trackIndex].id, start: p.start)
+            } else if !copy, staysOnTracks, let (id, p) = placements.first, let old = store.region(id: id)?.region {
+                store.moveRegions(ids: Set(placements.keys), by: p.start - old.start)
             } else {
+                // Cross-track moves and ⌥-copies have no single core call; one apply keeps them one undo step.
                 var newIDs = Set<UUID>()
                 store.apply(copy ? "Copy Regions" : "Move Regions") { project in
                     newIDs = RegionEdits.move(&project, placements: placements, copy: copy)

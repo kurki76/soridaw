@@ -112,7 +112,7 @@ struct TrackHeaderRow: View {
         Menu("색") {
             ForEach(0..<TrackPalette.count, id: \.self) { i in
                 Button(TrackPalette.name(i)) {
-                    store.updateTrack(id: track.id, actionName: "Track Color") { $0.colorIndex = i }
+                    store.setTrackColor(id: track.id, colorIndex: i)
                 }
             }
         }
@@ -128,12 +128,12 @@ struct TrackHeaderRow: View {
         let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { nameDraft = track.name; return }
         guard name != track.name else { return }
-        store.updateTrack(id: track.id, actionName: "Rename Track") { $0.name = name }
+        store.renameTrack(id: track.id, to: name)
     }
 
     private func moveTrack(by delta: Int) {
         guard delta != 0, let from = store.project.tracks.firstIndex(where: { $0.id == track.id }) else { return }
-        store.apply("Move Track") { RegionEdits.moveTrack(&$0, from: from, to: from + delta) }
+        store.moveTrack(id: track.id, to: from + delta)
     }
 }
 
