@@ -14,7 +14,7 @@ struct BusStripView: View {
 
     private var focus: EditorFocus { EditorFocus.shared }
     private var isSelected: Bool { focus.inspectedBus(in: store)?.id == bus.id }
-    private var mode: AutomationMode { focus.automationMode(ofBus: bus.id) }
+    private var mode: AutomationMode { bus.automationMode }
 
     var body: some View {
         VStack(spacing: SoriSpacing.s) {
@@ -38,24 +38,23 @@ struct BusStripView: View {
                     .lineLimit(1)
                     .help("버스는 항상 마스터로 출력")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                AutomationModeMenu(mode: mode, ownerName: bus.name) { focus.setAutomationMode($0, ofBus: bus.id) }
+                AutomationModeMenu(mode: mode, ownerName: bus.name) { store.setAutomationMode(busID: bus.id, $0) }
             }
             .frame(height: 18)
 
-            PanControl(pan: bus.pan, label: "\(bus.name) 팬", edit: panEdit)
+            MixerAutomatedValue(engine: engine, lanes: bus.automation, target: .pan, mode: mode,
+                                staticValue: bus.pan, denormalize: AutomationValue.pan(fromNormalized:)) { pan, automated in
+                PanControl(pan: pan, label: "\(bus.name) 팬", edit: panEdit, isAutomated: automated)
+            }
             muteToggle
             Color.clear.frame(height: StripInputRow.height)
 
-            HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: bus.volume, label: "\(bus.name) 볼륨", edit: volumeEdit)
-                PolledMeter(engine: engine, trackID: bus.id, label: bus.name)
+            MixerAutomatedValue(engine: engine, lanes: bus.automation, target: .volume, mode: mode,
+                                staticValue: bus.volume, denormalize: AutomationValue.gain(fromNormalized:)) { gain, automated in
+                MixerFaderBlock(gain: gain, isAutomated: automated, label: "\(bus.name) 볼륨", edit: volumeEdit) {
+                    PolledMeter(engine: engine, trackID: bus.id, label: bus.name)
+                }
             }
-            .frame(maxHeight: .infinity)
-
-            Text(MixerMath.formatGain(bus.volume))
-                .font(SoriFont.captionNumber)
-                .foregroundStyle(SoriColor.text)
-                .accessibilityHidden(true)
         }
         .padding(SoriSpacing.s)
         .frame(width: MixerMetrics.stripWidth)
@@ -148,23 +147,11 @@ struct BusStripView: View {
     }
 
     private var volumeEdit: LiveEdit<Double> {
-        let store = store, id = bus.id
-        return AutomationWriter.shared.edit(
-            store: store, engine: engine, owner: .bus(id), target: .volume, mode: mode,
-            actionName: "Bus Volume", normalize: AutomationValue.normalized(gain:)
-        ) { value in
-            store.updateBus(id: id, actionName: "Bus Volume") { $0.volume = value }
-        }
+        MixerAutomationEdits.busVolume(store: store, engine: engine, bus: bus)
     }
 
     private var panEdit: LiveEdit<Double> {
-        let store = store, id = bus.id
-        return AutomationWriter.shared.edit(
-            store: store, engine: engine, owner: .bus(id), target: .pan, mode: mode,
-            actionName: "Bus Pan", normalize: AutomationValue.normalized(pan:)
-        ) { value in
-            store.updateBus(id: id, actionName: "Bus Pan") { $0.pan = value }
-        }
+        MixerAutomationEdits.busPan(store: store, engine: engine, bus: bus)
     }
 
     private func focusEffect(_ id: UUID) {

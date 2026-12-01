@@ -36,7 +36,7 @@ struct ChannelStripView: View {
             .scrollIndicators(.never)
 
             ScrollView(.vertical) {
-                SendsView(track: track, buses: store.project.buses, store: store)
+                SendsView(track: track, buses: store.project.buses, store: store, engine: engine)
             }
             .frame(height: MixerMetrics.sendAreaHeight)
             .scrollIndicators(.never)
@@ -51,20 +51,19 @@ struct ChannelStripView: View {
             }
             .frame(height: 18)
 
-            PanControl(pan: track.pan, label: "\(track.name) 팬", edit: panEdit)
+            MixerAutomatedValue(engine: engine, lanes: track.automation, target: .pan, mode: track.automationMode,
+                                staticValue: track.pan, denormalize: AutomationValue.pan(fromNormalized:)) { pan, automated in
+                PanControl(pan: pan, label: "\(track.name) 팬", edit: panEdit, isAutomated: automated)
+            }
             StripToggles(track: track) { name, change in update(name, change) }
             StripInputRow(track: track) { InputEditing.toggleMonitoring(store, trackID: track.id) }
 
-            HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: track.volume, label: "\(track.name) 볼륨", edit: volumeEdit)
-                PolledMeter(engine: engine, trackID: track.id, label: track.name)
+            MixerAutomatedValue(engine: engine, lanes: track.automation, target: .volume, mode: track.automationMode,
+                                staticValue: track.volume, denormalize: AutomationValue.gain(fromNormalized:)) { gain, automated in
+                MixerFaderBlock(gain: gain, isAutomated: automated, label: "\(track.name) 볼륨", edit: volumeEdit) {
+                    PolledMeter(engine: engine, trackID: track.id, label: track.name)
+                }
             }
-            .frame(maxHeight: .infinity)
-
-            Text(MixerMath.formatGain(track.volume))
-                .font(SoriFont.captionNumber)
-                .foregroundStyle(SoriColor.text)
-                .accessibilityHidden(true)
         }
         .padding(SoriSpacing.s)
         .frame(width: MixerMetrics.stripWidth)
@@ -105,23 +104,11 @@ struct ChannelStripView: View {
 
     /// Volume drag: a live edit, or an automation write in touch/latch while playing.
     private var volumeEdit: LiveEdit<Double> {
-        let store = store, id = track.id
-        return AutomationWriter.shared.edit(
-            store: store, engine: engine, owner: .track(id), target: .volume, mode: track.automationMode,
-            actionName: "Volume", normalize: AutomationValue.normalized(gain:)
-        ) { value in
-            store.updateTrack(id: id, actionName: "Volume") { $0.volume = min(max(value, 0), MixerMath.maxGain) }
-        }
+        MixerAutomationEdits.trackVolume(store: store, engine: engine, track: track)
     }
 
     private var panEdit: LiveEdit<Double> {
-        let store = store, id = track.id
-        return AutomationWriter.shared.edit(
-            store: store, engine: engine, owner: .track(id), target: .pan, mode: track.automationMode,
-            actionName: "Pan", normalize: AutomationValue.normalized(pan:)
-        ) { value in
-            store.updateTrack(id: id, actionName: "Pan") { $0.pan = min(max(value, -1), 1) }
-        }
+        MixerAutomationEdits.trackPan(store: store, engine: engine, track: track)
     }
 
     private func focusEffect(_ id: UUID) {
@@ -168,34 +155,93 @@ struct StripToggles: View {
     }
 }
 
-/// Master bus strip: master volume and master meter (no master effects in contract v3).
+/// Fader + meter + gain readout. The readout turns accent while it shows an automated value.
+struct MixerFaderBlock<Meter: View>: View {
+    let gain: Double
+    let isAutomated: Bool
+    let label: String
+    let edit: LiveEdit<Double>
+    @ViewBuilder let meter: () -> Meter
+
+    var body: some View {
+        VStack(spacing: SoriSpacing.s) {
+            HStack(alignment: .bottom, spacing: 4) {
+                FaderView(gain: gain, label: label, edit: edit)
+                meter()
+            }
+            .frame(maxHeight: .infinity)
+            Text(MixerMath.formatGain(gain))
+                .font(SoriFont.captionNumber)
+                .foregroundStyle(isAutomated ? SoriColor.accent : SoriColor.text)
+                .help(isAutomated ? "오토메이션 값" : "")
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Master bus strip: master volume (with its automation lane) and master meter.
+/// The master has no automation mode in the contract: its lane always plays like read, and the
+/// "기록" toggle makes fader drags during playback write it like touch.
 struct MasterStripView: View {
     let store: ProjectStore
     let engine: any AudioEngineControlling
 
+    private var focus: EditorFocus { EditorFocus.shared }
+
     var body: some View {
+        let isWriteEnabled = focus.isMasterAutomationWriteEnabled
         VStack(spacing: SoriSpacing.s) {
-            Text("마스터")
-                .font(SoriFont.body.weight(.semibold))
-                .foregroundStyle(SoriColor.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-            Spacer().frame(height: MixerMetrics.masterFaderInset)
-            HStack(alignment: .bottom, spacing: 4) {
-                FaderView(gain: store.project.masterVolume, label: "마스터 볼륨",
-                          edit: .store(store, "Master Volume") { store.setMasterVolume($0) })
-                PolledMeter(engine: engine, trackID: nil, label: "마스터")
+            HStack(spacing: 2) {
+                Text("마스터")
+                    .font(SoriFont.body.weight(.semibold))
+                    .foregroundStyle(SoriColor.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                MasterWriteToggle(isOn: isWriteEnabled) { focus.isMasterAutomationWriteEnabled.toggle() }
             }
-            .frame(maxHeight: .infinity)
-            Text(MixerMath.formatGain(store.project.masterVolume))
-                .font(SoriFont.captionNumber)
-                .foregroundStyle(SoriColor.text)
-                .accessibilityHidden(true)
+            Spacer().frame(height: MixerMetrics.masterFaderInset)
+            MixerAutomatedValue(engine: engine, lanes: store.project.masterAutomation, target: .volume,
+                                mode: MixerAutomationFollow.masterMode(isWriteEnabled: isWriteEnabled),
+                                staticValue: store.project.masterVolume,
+                                denormalize: AutomationValue.gain(fromNormalized:)) { gain, automated in
+                MixerFaderBlock(gain: gain, isAutomated: automated, label: "마스터 볼륨",
+                                edit: MixerAutomationEdits.masterVolume(store: store, engine: engine,
+                                                                        isWriteEnabled: isWriteEnabled)) {
+                    PolledMeter(engine: engine, trackID: nil, label: "마스터")
+                }
+            }
         }
         .padding(SoriSpacing.s)
         .frame(width: MixerMetrics.stripWidth)
         .background(SoriColor.panel)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("마스터 채널")
+    }
+}
+
+/// Small "기록" toggle on the master strip (session UI state): when on, master fader drags during
+/// playback write the master volume lane (touch).
+struct MasterWriteToggle: View {
+    let isOn: Bool
+    let onToggle: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: onToggle) {
+            Text("기록")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(isOn ? SoriColor.background : SoriColor.secondaryText)
+                .padding(.horizontal, 4)
+                .frame(height: 16)
+                .background(isOn ? SoriColor.record : ThemePalette(scheme).well,
+                            in: RoundedRectangle(cornerRadius: SoriRadius.small))
+                .overlay(RoundedRectangle(cornerRadius: SoriRadius.small).stroke(isOn ? SoriColor.record : SoriColor.divider))
+        }
+        .buttonStyle(.plain)
+        .help("켜면 재생 중 마스터 페이더 움직임을 오토메이션으로 기록(터치)")
+        .accessibilityLabel("마스터 오토메이션 기록")
+        .accessibilityValue(isOn ? "켜짐" : "꺼짐")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

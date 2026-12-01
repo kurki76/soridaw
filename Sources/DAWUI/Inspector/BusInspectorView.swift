@@ -5,6 +5,7 @@ import SwiftUI
 /// automation mode and its effect chain.
 struct BusInspectorView: View {
     let store: ProjectStore
+    let engine: (any AudioEngineControlling)?
     let bus: Bus
 
     var body: some View {
@@ -12,7 +13,8 @@ struct BusInspectorView: View {
             VStack(spacing: 0) {
                 busSection
                 inputsSection
-                EffectEditorSection(store: store, effects: bus.effects) { name, change in
+                EffectEditorSection(store: store, engine: engine, owner: .bus(bus.id), mode: bus.automationMode,
+                                    effects: bus.effects) { name, change in
                     store.updateBus(id: bus.id, actionName: name) { $0.effects = change($0.effects) }
                 }
             }
@@ -45,8 +47,8 @@ struct BusInspectorView: View {
                     .font(SoriFont.body)
                     .foregroundStyle(SoriColor.secondaryText)
                 Spacer()
-                AutomationModeMenu(mode: EditorFocus.shared.automationMode(ofBus: bus.id), ownerName: bus.name) {
-                    EditorFocus.shared.setAutomationMode($0, ofBus: bus.id)
+                AutomationModeMenu(mode: bus.automationMode, ownerName: bus.name) {
+                    store.setAutomationMode(busID: bus.id, $0)
                 }
             }
         }

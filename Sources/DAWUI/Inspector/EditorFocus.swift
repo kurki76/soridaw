@@ -12,9 +12,9 @@ final class EditorFocus {
     var effectSlotID: UUID?
     /// The bus shown in the inspector. A track selection in the store takes precedence.
     var busID: UUID?
-    /// Bus automation modes. Contract v3 has no `Bus.automationMode`, so these are per session
-    /// (see docs/status/editors-ui.md); a missing entry means `.read`.
-    var busAutomationModes: [UUID: AutomationMode] = [:]
+    /// Master strip "기록" toggle: master fader drags during playback write the master volume lane
+    /// (touch). The contract has no master automation mode, so this is session UI state.
+    var isMasterAutomationWriteEnabled = false
 
     /// The focused slot on `track`, or nil if focus belongs to another track.
     func focusedSlot(in track: Track) -> EffectSlot? {
@@ -25,14 +25,6 @@ final class EditorFocus {
     func focusedSlot(in effects: [EffectSlot]) -> EffectSlot? {
         guard let id = effectSlotID else { return nil }
         return effects.first { $0.id == id }
-    }
-
-    func automationMode(ofBus id: UUID) -> AutomationMode {
-        busAutomationModes[id] ?? .read
-    }
-
-    func setAutomationMode(_ mode: AutomationMode, ofBus id: UUID) {
-        busAutomationModes = busAutomationModes.merging([id: mode]) { _, new in new }
     }
 
     /// Selects a bus for the inspector, clearing the store's track/region selection so the bus

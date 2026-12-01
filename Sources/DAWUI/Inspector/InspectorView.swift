@@ -49,7 +49,7 @@ public struct InspectorView: View {
                     }
                 }
             } else if let bus = EditorFocus.shared.inspectedBus(in: store) {
-                BusInspectorView(store: store, bus: bus)
+                BusInspectorView(store: store, engine: engine, bus: bus)
             } else {
                 EditorPlaceholder(symbol: "sidebar.right", message: "트랙이나 리전, 버스를 선택하세요")
             }
@@ -169,7 +169,8 @@ public struct InspectorView: View {
     // MARK: Effects
 
     private func effectsSection(_ track: Track) -> some View {
-        EffectEditorSection(store: store, effects: track.effects) { name, change in
+        EffectEditorSection(store: store, engine: engine, owner: .track(track.id), mode: track.automationMode,
+                            effects: track.effects) { name, change in
             store.updateTrack(id: track.id, actionName: name) { $0.effects = change($0.effects) }
         }
     }
