@@ -160,6 +160,26 @@ final class LiveAudioEngineTests: XCTestCase {
         XCTAssertTrue(engine.graphForTesting.strips.isEmpty)
     }
 
+    /// The v3 requirements are implemented by the engine, not the contract's temporary defaults.
+    func testV3RequirementsDispatchToTheEngine() async throws {
+        let engine = LiveAudioEngine()
+        let track = Fixture.sineTrack(length: ticksPerQuarter)
+        engine.load(project: Fixture.project([track]), bundleURL: nil)
+        let contract: AudioEngineControlling = engine
+        contract.setPunch(enabled: true, start: 960, end: 1_920)
+        XCTAssertTrue(contract.transport.isPunchEnabled)
+        XCTAssertEqual(contract.transport.punchEnd, 1_920)
+        contract.controlChange(trackID: track.id, kind: .pitchBend, value: 0.5) // accepted without recording
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SoriDAWV3-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("mix.wav")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await contract.bounce(to: url, from: 0, to: ticksPerQuarter, format: .wav(bitDepth: 16), normalize: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the default would have thrown")
+        let stems = try await contract.bounceStems(to: folder, trackIDs: [track.id], from: 0, to: ticksPerQuarter, format: .caf)
+        XCTAssertEqual(stems.count, 1, "the default would have thrown")
+    }
+
     func testRecordingWithoutArmedTrackThrows() {
         let engine = LiveAudioEngine()
         engine.load(project: Fixture.project([Fixture.sineTrack()]), bundleURL: nil)
