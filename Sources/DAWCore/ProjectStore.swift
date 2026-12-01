@@ -131,6 +131,9 @@ public final class ProjectStore {
     /// True between `beginGesture(_:)` and the matching `endGesture()`.
     public var isInGesture: Bool { gesture != nil }
 
+    /// The project as it was when the open gesture began (nil outside gestures).
+    var gestureBaseline: Project? { gesture?.before }
+
     /// Starts grouping edits (e.g. a drag) into a single undo step named `actionName`.
     /// Edits still apply and call `onChange` immediately. Nested calls are counted and only
     /// the outermost name is used.
@@ -306,9 +309,10 @@ public final class ProjectStore {
 
     // MARK: Project settings
 
+    /// Sets the initial tempo (20...300). Audio regions keep their length in seconds
+    /// (see ProjectStore+Tempo.swift).
     public func setTempo(_ bpm: Double) {
-        guard bpm.isFinite else { return }
-        apply("Change Tempo") { $0.tempoBPM = min(max(bpm, 20), 300) }
+        setInitialTempo(bpm)
     }
     /// Ignores invalid signatures (see `TimeSignature.isValid`).
     public func setTimeSignature(_ ts: TimeSignature) {
