@@ -1,5 +1,38 @@
 # arrange-ui 상태
 
+## M3 마무리 라운드 (계약 v3.2) — 완료
+브랜치 `zzigee/arrange-ui` (main `26d2d9b` 기준). `swift build` / 전체 `swift test` 통과.
+계약 파일·다른 워크스페이스 경로는 수정하지 않음. Theme은 추가만(`SoriLayout.busSectionHeaderHeight`, `busSectionMaxVisibleLanes`).
+
+### 완료
+1. **버스·마스터 오토메이션 레인** — 트랙 아래 접이식 "버스·마스터" 영역(`ArrangeBusAutomationSection`).
+   제목줄 클릭 = 펼치기/접기, `+` 메뉴 = 마스터(볼륨)·버스별(볼륨/팬/뮤트/이펙트 파라미터) 레인 추가. 마스터 레인 먼저, 버스 순서대로.
+   레인 3개까지 보이고 그 이상은 영역 안에서 세로 스크롤, 가로 스크롤·줌은 타임라인과 공유.
+   편집은 트랙 레인과 같은 코드(`AutomationLaneEdit`: 클릭 = 점 추가, 드래그 = 이동(놓을 때 1단계), 더블클릭 = 삭제,
+   빈 곳 드래그 = 구간 선택 → Delete/우클릭 지우기, 우클릭 곡선 직선/유지). 그리기도 공용(`AutomationLanePainter`).
+   `AutomationSelection`은 이제 `owner: AutomationOwner`를 가짐(`trackID`는 트랙일 때만 값이 있는 계산 속성, `init(trackID:…)` 유지).
+2. **트랙 헤더 팬**(`TrackHeaderPanControl`, 볼륨 슬라이더 오른쪽) — 좌우 드래그, 더블클릭 = 가운데, 접근성 조절 동작.
+   터치/래치면 볼륨과 같은 규칙으로 팬 레인에 쓰기(정적 팬은 그대로). 쓰기 API를 일반화:
+   `SoriSession.beginAutomationWrite(owner:target:)` / `writeAutomation(value:)` / `releaseAutomationWrite()`
+   (볼륨·팬 래퍼 유지, 버스는 `bus.automationMode`, 마스터는 모드 없음 → false). editors-ui 믹서 컨트롤도 같은 API를 쓰면 된다.
+3. **래치 자동 종료** — 재생 중 손을 뗀 래치 패스는 `ui.isLatchPassHeld`. `RootView`가 그동안만 약 30 Hz로 트랜스포트를 확인해
+   `isPlaying`이 스스로 false가 되면(곡 끝 등) `closeLatchPassIfStopped()`로 그 위치에서 닫는다. 정지 상태에서 잡고 있는 패스는 건드리지 않음.
+4. **펀치 저장** — 펀치는 `project.punch`가 원본(`ui.punch` 제거, `SoriSession.punch`로 읽기). 변경은 실행 취소 1단계,
+   프로젝트 열기/바꾸기와 `project.punch` 변경(실행 취소 포함) 때 `engine.setPunch` 호출(`syncEnginePunch`).
+   v3.2 기본값(끔, 0…16박)은 "미설정"으로 보고 눈금자에 그리지 않으며, 켤 때 사이클 구간 → 없으면 재생헤드부터 4마디.
+5. 테스트: `ArrangeBusAutomationTests`(신규 12개), `ArrangePunchTests` 갱신·추가(저장·실행 취소·왕복·엔진 전달).
+
+### 리드가 확인할 것
+- **core-model `setPunch` 대기**: 이 브랜치에는 `ProjectStore.setPunch(_ settings: PunchSettings)`가 아직 없어
+  `ProjectStore.arrangeSetPunch(_:)` 어댑터(`Sources/DAWUI/Arrange/PunchRange.swift`)가 `apply("Set Punch")` 1회로 대신한다.
+  core-model 병합 후 어댑터 본문을 `setPunch(settings)`로 바꾸면 끝(호출부는 모두 어댑터를 거침).
+- editors-ui: 버스 오토메이션 모드 메뉴는 믹서 쪽(`bus.automationMode`) — 어레인지 버스 레인에는 모드 메뉴를 두지 않음.
+
+### 알려진 문제 / 미완료
+- 버스·마스터 레인 영역의 세로 스크롤은 SwiftUI `ScrollView`(트랙 영역의 가상 스크롤과 별개).
+- 팬 컨트롤은 트랙 높이 54pt 이상일 때만 보임(볼륨 줄과 같음).
+- 레인 대상 변경 API가 없어 "대상 바꾸기" 대신 새 레인 추가 + 삭제(M3와 동일).
+
 ## M3 (믹스·편곡 확장) — 완료
 브랜치 `zzigee/arrange-ui` (main `780bb44` 기준). `swift build` / 전체 `swift test` 통과
 (DAWUITests XCTest 70개 — arrange-ui 신규 29개, + editors-ui Swift Testing 66개 / DAWCore 234 / DAWAudio 105(2 skip) / SoriDAW 5).
@@ -37,12 +70,12 @@
 - 오토메이션 대상 이름·값 표시는 editors-ui의 `EffectParameterSpec`/`EffectKind.displayName`(Inspector)을 읽기 전용으로 사용 — 이름 변경 시 함께 확인.
 
 ### 알려진 문제 / 미완료
-- 오토메이션 편집은 트랙 레인만(버스·마스터 레인은 어레인지에 없음 — 믹서/도크 쪽에서 필요 시).
+- ~~오토메이션 편집은 트랙 레인만~~ → 마무리 라운드에서 버스·마스터 영역 추가.
 - 레인 대상 변경 API가 없어 "대상 바꾸기" 대신 새 레인 추가 + 삭제.
 - 터치/래치 쓰기는 헤더 볼륨 슬라이더만(팬·센드 등은 editors-ui 믹서 컨트롤에서 같은 `SoriSession.begin/write/releaseVolume…` 패턴 필요).
   엔진이 재생을 스스로 멈추면(예: 곡 끝) 래치 패스는 다음 정지/재생 토글 때 닫힌다.
 - 우클릭 메뉴는 현재 선택(리전/오토메이션 선택)에 대해 동작(우클릭 위치를 먼저 선택하지 않음, M2와 동일).
-- 펀치 구간은 저장되지 않음(계약상 `TransportState`).
+- ~~펀치 구간은 저장되지 않음~~ → 마무리 라운드에서 `project.punch`로 저장.
 - 64트랙×2,000리전 성능: 서브행이 없으면 레이아웃 경로는 M2와 같은 O(1)/트랙, 그리드는 마디 단위 반복. 실측은 이번에 다시 하지 않음.
 
 ## M2 (녹음·편집 기본기) — 완료
