@@ -76,13 +76,8 @@ extension PunchRange {
 }
 
 extension ProjectStore {
-    /// Saves the punch range as one undo step.
-    ///
-    /// Adapter for core-model's `ProjectStore.setPunch(_ settings: PunchSettings)` (M3 wrap-up, one undo
-    /// step, start < end corrected), which is not on this branch yet. Once it is merged, replace the body
-    /// with `setPunch(settings)`; every call site already goes through here.
+    /// Saves the punch range as one undo step (core-model `setPunch`, which also normalises start < end).
     func arrangeSetPunch(_ settings: PunchSettings) {
-        guard project.punch != settings, settings.end > settings.start else { return }
-        apply("Set Punch") { $0.punch = settings }
+        setPunch(settings)
     }
 }

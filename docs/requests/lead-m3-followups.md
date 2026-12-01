@@ -25,14 +25,14 @@
 - [ ] 16비트 내보내기 디더(TPDF).
 - [ ] 트랙 출력 변경 시 끊김 최소화(가능하면 전체 경로 재연결 피하기).
 ### arrange-ui
-- [ ] 펀치 구간을 `project.punch`로 저장·복원(core `setPunch`), 열 때 엔진에 `setPunch` 전달.
-- [ ] 버스·마스터 오토메이션 레인(어레인지 하단 "버스" 영역 또는 접이식 줄).
-- [ ] touch/latch 쓰기를 트랙 헤더 팬에도.
+- [x] 펀치 구간을 `project.punch`로 저장·복원(core `setPunch`), 열 때 엔진에 `setPunch` 전달.
+- [x] 버스·마스터 오토메이션 레인(어레인지 하단 "버스" 영역 또는 접이식 줄).
+- [x] touch/latch 쓰기를 트랙 헤더 팬에도.
 ### editors-ui
-- [ ] `EditorFocus.busAutomationModes` → `bus.automationMode` + `setAutomationMode(busID:_:)`.
-- [ ] read 재생 중 페이더·팬·센드 노브가 오토메이션 값을 따라 움직이기(`lane.value(at: transport.position)`로 UI가 계산).
-- [ ] 센드 레벨·이펙트 파라미터 드래그도 touch/latch면 오토메이션 쓰기.
-- [ ] 마스터 스트립 볼륨 오토메이션(마스터는 모드 없음 → touch로 쓰기).
+- [x] `EditorFocus.busAutomationModes` → `bus.automationMode` + `setAutomationMode(busID:_:)`.
+- [x] read 재생 중 페이더·팬·센드 노브가 오토메이션 값을 따라 움직이기(`lane.value(at: transport.position)`로 UI가 계산).
+- [x] 센드 레벨·이펙트 파라미터 드래그도 touch/latch면 오토메이션 쓰기.
+- [x] 마스터 스트립 볼륨 오토메이션(마스터는 모드 없음 → touch로 쓰기).
 
 ## M4 이전 남은 것 (core-model 보고)
 - 여러 세그먼트로 컴핑된 MIDI 리전은 세그먼트별 테이크 컨트롤러가 평탄화 전까지 들리지 않는다(엔진은 리전 컨트롤러를 재생).
