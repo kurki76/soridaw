@@ -37,6 +37,8 @@ public final class ProjectStore {
     @ObservationIgnored private var pendingOverlapWinners: Set<UUID> = []
     /// Lazily created stand-in bundle for audio imported before the first save.
     @ObservationIgnored var stagingBundleURL: URL?
+    /// Open automation write pass (see ProjectStore+AutomationWrite.swift).
+    @ObservationIgnored var automationWrite: AutomationWriteSession?
 
     public init(project: Project = Project()) {
         self.project = project
