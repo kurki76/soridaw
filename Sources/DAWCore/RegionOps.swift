@@ -20,11 +20,14 @@ public extension Region {
 
     /// The part of the region inside the absolute range [from, to), keeping this region's id.
     /// Audio offsets advance by the trimmed amount; MIDI keeps notes that start inside the
-    /// slice (rebased to the new start). Returns nil when the slice is empty.
+    /// slice (rebased to the new start). A fade survives only on an edge that was not cut and is
+    /// clamped to the slice length. Returns nil when the slice is empty.
     func slice(from: Tick, to: Tick, in project: Project) -> Region? {
         let lo = max(from, start), hi = min(to, end)
         guard hi > lo else { return nil }
         var r = self
+        if lo > start { r.fadeInSeconds = 0 }
+        if hi < end { r.fadeOutSeconds = 0 }
         let cut = lo - start
         r.start = lo
         r.length = hi - lo
@@ -36,7 +39,7 @@ public extension Region {
                 .filter { $0.start >= cut && $0.start < cut + r.length }
                 .map { var n = $0; n.start -= cut; return n })
         }
-        return r
+        return r == self ? r : r.clampingFades(in: project)
     }
 
     /// Copy with fresh ids for the region and every note.
