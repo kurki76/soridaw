@@ -1,6 +1,6 @@
 import Foundation
 
-// FROZEN CONTRACT v1 — the only surface DAWUI may use to reach audio.
+// FROZEN CONTRACT v2 — the only surface DAWUI may use to reach audio.
 // DAWAudio implements it; DAWUI and tests may use `SilentEngine` as a stand-in.
 
 public struct TransportState: Equatable, Sendable {
@@ -11,10 +11,12 @@ public struct TransportState: Equatable, Sendable {
     public var cycleStart: Tick
     public var cycleEnd: Tick
     public var isMetronomeOn: Bool
+    /// v2: true while the count-in plays before recording; `position` stays at the record start.
+    public var isCountingIn: Bool
     public init() {
         isPlaying = false; isRecording = false; position = 0
         isCycleEnabled = false; cycleStart = 0; cycleEnd = ticksPerQuarter * 16
-        isMetronomeOn = false
+        isMetronomeOn = false; isCountingIn = false
     }
 }
 
@@ -29,6 +31,33 @@ public enum EngineError: Error, Sendable {
     case audioFileUnreadable(String)
     case renderFailed(String)
     case noArmedTrack
+    /// v2: the selected input device disappeared or cannot be opened.
+    case inputDeviceUnavailable(String)
+}
+
+/// v2: an audio input device.
+public struct AudioInputDevice: Equatable, Hashable, Identifiable, Sendable {
+    /// Stable device UID.
+    public var id: String
+    public var name: String
+    public var channelCount: Int
+    public init(id: String, name: String, channelCount: Int) {
+        self.id = id; self.name = name; self.channelCount = channelCount
+    }
+}
+
+/// v2: min/max envelope of an audio file, mono-summed, for drawing waveforms.
+public struct WaveformPeaks: Equatable, Sendable {
+    public var sampleRate: Double
+    /// Source frames covered by each bucket.
+    public var framesPerBucket: Int
+    public var minimum: [Float]
+    public var maximum: [Float]
+    public init(sampleRate: Double, framesPerBucket: Int, minimum: [Float], maximum: [Float]) {
+        self.sampleRate = sampleRate; self.framesPerBucket = framesPerBucket
+        self.minimum = minimum; self.maximum = maximum
+    }
+    public var durationSeconds: Double { Double(minimum.count * framesPerBucket) / sampleRate }
 }
 
 @MainActor
@@ -61,6 +90,30 @@ public protocol AudioEngineControlling: AnyObject {
 
     /// Offline bounce of the tick range to a 24-bit WAV file.
     func bounce(to url: URL, from start: Tick, to end: Tick) async throws
+
+    // MARK: v2
+
+    /// Available input devices (refreshed when devices change).
+    var inputDevices: [AudioInputDevice] { get }
+    /// Device used for recording/monitoring; nil = system default input.
+    var selectedInputDeviceID: String? { get }
+    /// Selects the input device (nil = follow the system default). Throws `inputDeviceUnavailable`.
+    func selectInputDevice(id: String?) throws
+    /// Waveform envelope for a region's audio file (`RegionContent.audio(file:)` naming rules).
+    /// Cached; nil when the file cannot be read.
+    func waveformPeaks(file: String) async -> WaveformPeaks?
+    /// Duration of any audio file the engine can decode (for importing formats DAWCore cannot parse).
+    func audioFileDuration(at url: URL) throws -> Double
+}
+
+/// Temporary v2 defaults so every conformer still compiles while the owners implement them.
+/// TODO(M2, audio-engine): implement each in `LiveAudioEngine`; then delete this extension.
+public extension AudioEngineControlling {
+    var inputDevices: [AudioInputDevice] { [] }
+    var selectedInputDeviceID: String? { nil }
+    func selectInputDevice(id: String?) throws {}
+    func waveformPeaks(file: String) async -> WaveformPeaks? { nil }
+    func audioFileDuration(at url: URL) throws -> Double { throw EngineError.audioFileUnreadable(url.lastPathComponent) }
 }
 
 /// No-op engine for previews and tests.

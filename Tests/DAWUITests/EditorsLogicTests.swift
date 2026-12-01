@@ -192,6 +192,7 @@ struct EffectParameterSpecTests {
             .compressor: ["threshold", "ratio", "attack", "release", "makeup"],
             .delay: ["time", "feedback", "mix"],
             .reverb: ["size", "mix"],
+            .distortion: ["drive", "tone", "mix", "output"],
         ]
         #expect(Set(EffectParameterSpec.specs(for: kind).map(\.key)) == expected[kind])
         let slot = EffectParameterSpec.defaultSlot(kind: kind)

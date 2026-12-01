@@ -96,6 +96,14 @@ extension EffectParameterSpec {
                 .init(key: "size", label: "크기", unit: .percent, range: 0...1, curve: .linear, defaultValue: 0.5),
                 .init(key: "mix", label: "믹스", unit: .percent, range: 0...1, curve: .linear, defaultValue: 0.3),
             ]
+        case .distortion:
+            // Lead: rows from the ARCHITECTURE.md contract v2 table. TODO(M2, editors-ui): review labels/UI.
+            return [
+                .init(key: "drive", label: "드라이브", unit: .decibels, range: 0...40, curve: .linear, defaultValue: 0.3),
+                .init(key: "tone", label: "톤", unit: .hertz, range: 1000...12000, curve: .logarithmic, defaultValue: 0.5),
+                .init(key: "mix", label: "믹스", unit: .percent, range: 0...1, curve: .linear, defaultValue: 1),
+                .init(key: "output", label: "출력", unit: .decibels, range: -24...6, curve: .linear, defaultValue: 0.8),
+            ]
         }
     }
 
@@ -119,6 +127,7 @@ extension EffectKind {
         case .compressor: return "컴프레서"
         case .delay: return "딜레이"
         case .reverb: return "리버브"
+        case .distortion: return "디스토션"
         }
     }
 
@@ -128,6 +137,7 @@ extension EffectKind {
         case .compressor: return "arrow.down.right.and.arrow.up.left"
         case .delay: return "repeat"
         case .reverb: return "dot.radiowaves.left.and.right"
+        case .distortion: return "bolt"
         }
     }
 }

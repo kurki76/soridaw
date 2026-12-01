@@ -85,6 +85,9 @@ final class EffectUnit {
             node = AVAudioUnitDelay()
         case .reverb:
             node = AVAudioUnitReverb()
+        case .distortion:
+            // TODO(M2, audio-engine): drive/tone/mix/output per docs/ARCHITECTURE.md. Lead stub: dry pass-through.
+            node = AVAudioUnitDistortion()
         }
         apply(slot)
     }
@@ -110,6 +113,8 @@ final class EffectUnit {
                 appliedReverbPreset = preset
             }
             reverb.wetDryMix = Float(v("mix") * 100)
+        case let distortion as AVAudioUnitDistortion:
+            distortion.wetDryMix = 0 // TODO(M2, audio-engine): lead stub
         default:
             applyDynamics(v)
         }
