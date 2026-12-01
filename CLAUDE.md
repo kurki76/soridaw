@@ -21,3 +21,5 @@
 6. 특정 상용 DAW의 화면·아이콘·명칭·에셋을 모방하지 않는다. `docs/DESIGN.md`의 자체 디자인을 따른다.
 7. 외부 의존성 추가 금지(Apple 프레임워크만 사용). 비밀값·개인 경로를 커밋하지 않는다.
 8. 작업이 끝나면 `docs/status/<워크스페이스>.md`에 완료 항목·미완료 항목·알려진 문제를 적는다.
+9. 같은 모듈(DAWUI)을 나눠 쓰므로 새 타입 이름은 영역 접두어를 붙인다: arrange-ui는 `Arrange…`/`Track…`/`Transport…`, editors-ui는 `Mixer…`/`Inspector…`/`PianoRoll…`/`Editor…`.
+   공용으로 쓸 타입이 필요하면 `Theme/`(arrange-ui)에 요청한다.
