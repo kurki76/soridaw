@@ -11,6 +11,7 @@ final class TimelineInteraction {
     private enum Session {
         case move(anchorID: UUID, anchorStart: Tick, ids: Set<UUID>, wasSelected: Bool)
         case resize(id: UUID, edge: TimelineHit.Zone, start: Tick, length: Tick)
+        case fade(id: UUID, edge: TimelineHit.Zone, geometry: FadeGeometry)
         case rubberBand(origin: CGPoint, base: Set<UUID>)
         case lane(trackIndex: Int, origin: CGPoint)
     }
@@ -60,9 +61,12 @@ final class TimelineInteraction {
                 if shift { store.selection.regionIDs.insert(id) } else { store.selection.regionIDs = [id] }
             }
             guard let region = project.tracks[ti].regions.first(where: { $0.id == id }) else { return }
-            if zone == .body {
+            switch zone {
+            case .body:
                 session = .move(anchorID: id, anchorStart: region.start, ids: store.selection.regionIDs, wasSelected: wasSelected)
-            } else {
+            case .fadeIn, .fadeOut:
+                session = .fade(id: id, edge: zone, geometry: FadeGeometry(region: region, project: project, scale: ui.scale))
+            case .leftEdge, .rightEdge:
                 session = .resize(id: id, edge: zone, start: region.start, length: region.length)
             }
         case let .lane(ti):
@@ -94,6 +98,10 @@ final class TimelineInteraction {
                 let newEnd = max(ui.snap.snap(s + l + ui.scale.tick(dx), ts, bypass: bypassSnap), s + minLen)
                 preview = .resize(id: id, start: s, length: newEnd - s)
             }
+
+        case let .fade(id, edge, fades):
+            let values = fades.dragged(edge, dx: dx)
+            preview = .fade(id: id, fadeIn: values.fadeIn, fadeOut: values.fadeOut)
 
         case let .rubberBand(origin, base):
             rubberBand(from: origin, to: current, base: base, store: store, ui: ui)
@@ -153,6 +161,10 @@ final class TimelineInteraction {
                 }
             }
 
+        case let (.fade(id, _, fades), .fade(_, fadeIn, fadeOut)):
+            guard fadeIn != fades.fadeIn || fadeOut != fades.fadeOut else { return }
+            store.setRegionFades(id: id, fadeIn: fadeIn, fadeOut: fadeOut)
+
         default:
             break
         }
@@ -193,7 +205,7 @@ final class TimelineInteraction {
             if !shift { store.selection.regionIDs = [] }
             lastClick = nil
 
-        case .resize, nil:
+        case .resize, .fade, nil:
             lastClick = nil
         }
     }

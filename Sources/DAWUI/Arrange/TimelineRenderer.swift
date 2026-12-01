@@ -6,6 +6,7 @@ enum DragPreview: Equatable {
     case none
     case move(placements: [UUID: RegionEdits.Placement], copy: Bool)
     case resize(id: UUID, start: Tick, length: Tick)
+    case fade(id: UUID, fadeIn: Double, fadeOut: Double)
     case rubberBand(CGRect)
 }
 
@@ -22,6 +23,8 @@ struct TimelineRenderer {
     let selection: Selection
     let preview: DragPreview
     let palette: ThemePalette
+    /// Waveform envelopes by audio file name; files missing here draw a placeholder.
+    var waveforms: [String: WaveformPeaks] = [:]
 
     func draw(in ctx: inout GraphicsContext, size: CGSize) {
         let visibleRows = geometry.lanes.visibleTracks(top: origin.y, height: size.height)
@@ -94,6 +97,7 @@ struct TimelineRenderer {
                 }
                 guard rowVisible else { continue }
                 if case let .resize(id, s, l) = preview, id == r.id { r.start = s; r.length = l }
+                if case let .fade(id, fi, fo) = preview, id == r.id { r.fadeInSeconds = fi; r.fadeOutSeconds = fo }
                 guard r.start <= to, r.start + r.length >= from else { continue }
                 drawRegion(&ctx, r, trackIndex: ti, colorIndex: track.colorIndex, size: size, style: .normal)
             }
@@ -138,8 +142,15 @@ struct TimelineRenderer {
             switch r.content {
             case let .midi(notes):
                 drawNotes(&inner, notes: notes, regionLength: r.length, body: body, visible: visibleSlice, ink: ink)
-            case .audio:
-                drawWaveformPlaceholder(&inner, seed: r.id, body: body, visible: visibleSlice, ink: ink.opacity(0.7))
+            case let .audio(file, offset):
+                let fades = FadeGeometry(region: r, project: project, scale: geometry.scale)
+                if let peaks = waveforms[file] {
+                    drawWaveform(&inner, sampler: WaveformSampler(peaks: peaks), offset: offset, fades: fades,
+                                 body: body, visible: visibleSlice, ink: ink.opacity(0.8))
+                } else {
+                    drawWaveformPlaceholder(&inner, seed: r.id, body: body, visible: visibleSlice, ink: ink.opacity(0.7))
+                }
+                drawFadeCurves(&inner, fades: fades, body: body, ink: ink)
             }
         }
         if showsHeader, rect.width >= Self.minLabelWidth {
@@ -152,6 +163,80 @@ struct TimelineRenderer {
         let border: Color = selected ? palette.accent : color
         let stroke = StrokeStyle(lineWidth: selected ? 1.5 : 1, dash: r.isMuted ? [4, 2] : [])
         ctx.stroke(shape, with: .color(style == .dragging ? border.opacity(0.85) : border), style: stroke)
+
+        if case .audio = r.content, style == .normal, rect.width >= FadeGeometry.minRegionWidthForHandles {
+            drawFadeHandles(&ctx, fades: FadeGeometry(region: r, project: project, scale: geometry.scale),
+                            rect: rect, emphasized: selected, color: border)
+        }
+    }
+
+    // MARK: Audio
+
+    /// Min/max columns from the engine's envelope, shaped by the region's fades.
+    private func drawWaveform(_ ctx: inout GraphicsContext, sampler: WaveformSampler, offset: Double,
+                              fades: FadeGeometry, body: CGRect, visible: CGRect, ink: Color) {
+        guard body.height > 6 else { return }
+        let mid = body.midY
+        let amp = body.height / 2 - 2
+        let secondsPerPixel = fades.secondsPerPixel
+        let column: CGFloat = 1
+        var path = Path()
+        var x = max(body.minX, (visible.minX).rounded(.down))
+        while x < visible.maxX {
+            let local = Double(x - body.minX)
+            let t0 = local * secondsPerPixel
+            if let (mn, mx) = sampler.range(from: offset + t0, to: offset + t0 + secondsPerPixel * Double(column)) {
+                let gain = CGFloat(fades.gain(atSeconds: t0))
+                let top = mid - CGFloat(min(1, max(-1, mx))) * amp * gain
+                let bottom = mid - CGFloat(min(1, max(-1, mn))) * amp * gain
+                path.addRect(CGRect(x: x, y: min(top, bottom), width: column, height: max(1, abs(bottom - top))))
+            }
+            x += column
+        }
+        ctx.fill(path, with: .color(ink))
+    }
+
+    /// Linear fade lines; the faded-away area above each line is shaded.
+    private func drawFadeCurves(_ ctx: inout GraphicsContext, fades: FadeGeometry, body: CGRect, ink: Color) {
+        let shade = palette.background.opacity(0.45)
+        if fades.fadeInWidth > 0.5 {
+            let x = body.minX + fades.fadeInWidth
+            var area = Path()
+            area.move(to: CGPoint(x: body.minX, y: body.minY))
+            area.addLine(to: CGPoint(x: x, y: body.minY))
+            area.addLine(to: CGPoint(x: body.minX, y: body.maxY))
+            area.closeSubpath()
+            ctx.fill(area, with: .color(shade))
+            var line = Path()
+            line.move(to: CGPoint(x: body.minX, y: body.maxY))
+            line.addLine(to: CGPoint(x: x, y: body.minY))
+            ctx.stroke(line, with: .color(ink), lineWidth: 1)
+        }
+        if fades.fadeOutWidth > 0.5 {
+            let x = body.maxX - fades.fadeOutWidth
+            var area = Path()
+            area.move(to: CGPoint(x: body.maxX, y: body.minY))
+            area.addLine(to: CGPoint(x: x, y: body.minY))
+            area.addLine(to: CGPoint(x: body.maxX, y: body.maxY))
+            area.closeSubpath()
+            ctx.fill(area, with: .color(shade))
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: body.minY))
+            line.addLine(to: CGPoint(x: body.maxX, y: body.maxY))
+            ctx.stroke(line, with: .color(ink), lineWidth: 1)
+        }
+    }
+
+    /// Small squares on the top edge marking where each fade ends; drag them to change the fade.
+    private func drawFadeHandles(_ ctx: inout GraphicsContext, fades: FadeGeometry, rect: CGRect,
+                                 emphasized: Bool, color: Color) {
+        let size = FadeGeometry.handleSize
+        for x in [fades.fadeInHandleX(in: rect), fades.fadeOutHandleX(in: rect)] {
+            let r = CGRect(x: x - size / 2, y: rect.minY, width: size, height: size)
+            let handle = Path(roundedRect: r, cornerRadius: 1.5)
+            ctx.fill(handle, with: .color(emphasized ? color : palette.panel))
+            ctx.stroke(handle, with: .color(color), lineWidth: 1)
+        }
     }
 
     private func drawNotes(_ ctx: inout GraphicsContext, notes: [MIDINote], regionLength: Tick,

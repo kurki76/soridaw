@@ -69,7 +69,12 @@ public struct RootView<DockContent: View, InspectorContent: View>: View {
         }
         .overlay(alignment: .bottomLeading) { if ui.isBouncing { bouncingBadge } }
         .onAppear(perform: connectEngine)
-        .onChange(of: ObjectIdentifier(store)) { _, _ in connectEngine() }
+        .onChange(of: ObjectIdentifier(store)) { _, _ in
+            ui.waveforms.reset()
+            ui.selectedMarkerID = nil
+            ui.regionClipboard = RegionClipboard()   // audio file names belong to the old bundle
+            connectEngine()
+        }
     }
 
     /// Feeds project changes to the engine unless the host app already did.

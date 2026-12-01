@@ -33,6 +33,19 @@ public final class ArrangeViewState {
     /// Region the dock should show in its piano roll (set on region double-click).
     public var pianoRollRegionID: UUID?
 
+    /// True while the arrange area (timeline, ruler, marker lane) has keyboard focus.
+    /// Region shortcuts (Delete, ⌘X/⌘C/⌘V/⌘D/⌘A) only act then, so they never steal keys from the piano roll.
+    public var isArrangeFocused = false
+
+    /// Regions captured by ⌘C / ⌘X (a value; not the system pasteboard).
+    public var regionClipboard = RegionClipboard()
+
+    /// Marker picked in the marker lane (rename/delete target).
+    public var selectedMarkerID: UUID?
+
+    /// Waveform envelopes fetched from the engine, keyed by audio file name.
+    let waveforms = WaveformCache()
+
     /// User-facing error to present in an alert.
     public var errorMessage: String?
     public var isBouncing = false

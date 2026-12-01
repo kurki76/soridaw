@@ -63,7 +63,7 @@ public struct ArrangeView: View {
     private var timeline: some View {
         GeometryReader { geo in
             ZStack {
-                TimelineCanvasView(store: store, ui: ui, interaction: interaction, onSplit: onSplit)
+                TimelineCanvasView(store: store, engine: engine, ui: ui, interaction: interaction, onSplit: onSplit)
                 PlayheadOverlay(engine: engine, ui: ui)
                 if store.project.tracks.isEmpty { emptyState }
             }

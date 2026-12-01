@@ -4,6 +4,7 @@ import SwiftUI
 /// Lanes, grid and regions in one `Canvas`, plus the pointer gesture that edits them.
 struct TimelineCanvasView: View {
     let store: ProjectStore
+    let engine: any AudioEngineControlling
     let ui: ArrangeViewState
     let interaction: TimelineInteraction
     var onSplit: () -> Void = {}
@@ -18,7 +19,8 @@ struct TimelineCanvasView: View {
             origin: CGPoint(x: ui.scrollX, y: ui.scrollY),
             selection: store.selection,
             preview: interaction.preview,
-            palette: ThemePalette(scheme))
+            palette: ThemePalette(scheme),
+            waveforms: ui.waveforms.peaks)
 
         Canvas(opaque: true) { ctx, size in
             var c = ctx
@@ -27,6 +29,9 @@ struct TimelineCanvasView: View {
         .contentShape(Rectangle())
         .gesture(dragGesture)
         .contextMenu { contextMenu }
+        .task(id: WaveformCache.audioFiles(in: store.project)) {
+            ui.waveforms.request(WaveformCache.audioFiles(in: store.project), from: engine)
+        }
         .accessibilityElement()
         .accessibilityLabel("타임라인")
         .accessibilityValue("트랙 \(store.project.tracks.count)개, 선택한 리전 \(store.selection.regionIDs.count)개")
