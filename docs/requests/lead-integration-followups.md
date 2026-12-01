@@ -4,7 +4,7 @@ main에 네 브랜치를 병합하고 앱을 연결했다. 각 워크스페이�
 처리하면 이 파일의 해당 항목에 ✅와 커밋 해시를 적는다.
 
 ## audio-engine
-- [ ] `EffectMapping`을 `docs/ARCHITECTURE.md`의 이펙트 표(계약 v1.1)에 맞춘다.
+- [x] (ca40d24) `EffectMapping`을 `docs/ARCHITECTURE.md`의 이펙트 표(계약 v1.1)에 맞춘다.
   현재 차이: attack 최소 0.5 ms(표 0.1 ms), release 최대 2000 ms(표 3000 ms), delay time 최소 10 ms(표 1 ms),
   기본값(compressor threshold 0.6/ratio 0.4/attack 0.2/release 0.3, delay time 0.25/feedback 0.3)이 표와 다름.
   표의 범위와 기본값을 테스트로 고정한다.
