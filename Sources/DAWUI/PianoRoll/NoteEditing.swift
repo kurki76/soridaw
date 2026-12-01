@@ -1,39 +1,26 @@
 import DAWCore
 import Foundation
 
-/// Snap / quantize grid for the piano roll. Local until core-model's grid type lands.
-enum NoteGrid: String, CaseIterable, Identifiable {
-    case off, whole, half, quarter, eighth, sixteenth, thirtySecond, eighthTriplet, sixteenthTriplet
+/// Piano-roll snap choice: off, or one of DAWCore's `Grid` values.
+enum NoteGrid: Hashable, Identifiable {
+    case off
+    case on(Grid)
 
-    var id: String { rawValue }
+    /// Choices offered in the toolbar, coarsest first.
+    static let allCases: [NoteGrid] = [.off] + Grid.straight.map { .on($0) }
+        + [.on(.eighthTriplet), .on(.sixteenthTriplet)]
+
+    var id: String { label }
 
     /// Grid size in ticks, or nil when snapping is off.
     var ticks: Tick? {
-        switch self {
-        case .off: return nil
-        case .whole: return ticksPerQuarter * 4
-        case .half: return ticksPerQuarter * 2
-        case .quarter: return ticksPerQuarter
-        case .eighth: return ticksPerQuarter / 2
-        case .sixteenth: return ticksPerQuarter / 4
-        case .thirtySecond: return ticksPerQuarter / 8
-        case .eighthTriplet: return ticksPerQuarter / 3
-        case .sixteenthTriplet: return ticksPerQuarter / 6
-        }
+        if case let .on(grid) = self { return grid.ticks }
+        return nil
     }
 
     var label: String {
-        switch self {
-        case .off: return "끔"
-        case .whole: return "1/1"
-        case .half: return "1/2"
-        case .quarter: return "1/4"
-        case .eighth: return "1/8"
-        case .sixteenth: return "1/16"
-        case .thirtySecond: return "1/32"
-        case .eighthTriplet: return "1/8T"
-        case .sixteenthTriplet: return "1/16T"
-        }
+        if case let .on(grid) = self { return grid.label }
+        return "끔"
     }
 }
 
@@ -43,25 +30,22 @@ enum NoteEditing {
     static let maxPitch: Int = 127
     static let minLength: Tick = 1
 
-    /// Rounds to the nearest grid line. `nil` grid returns the tick unchanged.
+    /// Rounds to the nearest grid line (DAWCore `snap`). `nil` grid returns the tick unchanged.
     static func snap(_ tick: Tick, grid: Tick?) -> Tick {
-        guard let grid, grid > 0 else { return tick }
-        let q = (Double(tick) / Double(grid)).rounded()
-        return Tick(q) * grid
+        guard let grid else { return tick }
+        return DAWCore.snap(tick, step: grid, mode: .nearest)
     }
 
     /// Floors to the grid line at or before the tick.
     static func snapDown(_ tick: Tick, grid: Tick?) -> Tick {
-        guard let grid, grid > 0 else { return tick }
-        let q = (Double(tick) / Double(grid)).rounded(.down)
-        return Tick(q) * grid
+        guard let grid else { return tick }
+        return DAWCore.snap(tick, step: grid, mode: .floor)
     }
 
     /// Rounds up to the grid line at or after the tick.
     static func snapUp(_ tick: Tick, grid: Tick?) -> Tick {
-        guard let grid, grid > 0 else { return tick }
-        let q = (Double(tick) / Double(grid)).rounded(.up)
-        return Tick(q) * grid
+        guard let grid else { return tick }
+        return DAWCore.snap(tick, step: grid, mode: .ceiling)
     }
 
     static func clampPitch(_ pitch: Int) -> UInt8 { UInt8(min(max(pitch, minPitch), maxPitch)) }

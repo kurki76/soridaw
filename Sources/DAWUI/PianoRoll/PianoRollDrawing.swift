@@ -23,8 +23,8 @@ enum PianoRollDrawing {
 
     static func drawTimeGrid(_ ctx: GraphicsContext, palette: ThemePalette, layout: PianoRollLayout, visible: CGRect,
                              signature: TimeSignature, grid: Tick?) {
-        let perBeat = BarBeatTick.ticksPerBeat(signature)
-        let perBar = BarBeatTick.ticksPerBar(signature)
+        let perBeat = signature.ticksPerBeat
+        let perBar = signature.ticksPerBar
         // Pick the finest step that is still ≥ 6 px apart.
         var step = grid ?? perBeat
         while layout.x(step) < 6 { step *= 2 }

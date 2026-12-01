@@ -17,15 +17,18 @@ struct NoteEditingTests {
         #expect(NoteEditing.snap(130, grid: nil) == 130)
         #expect(NoteEditing.snapDown(479, grid: 240) == 240)
         #expect(NoteEditing.snapDown(-10, grid: 240) == -240)
+        #expect(NoteEditing.snapUp(241, grid: 240) == 480)
+        #expect(NoteEditing.snapUp(480, grid: 240) == 480)
     }
 
     @Test("grid sizes")
     func gridSizes() {
-        #expect(NoteGrid.sixteenth.ticks == 240)
-        #expect(NoteGrid.eighthTriplet.ticks == 320)
-        #expect(NoteGrid.whole.ticks == 3840)
+        #expect(NoteGrid.on(.sixteenth).ticks == 240)
+        #expect(NoteGrid.on(.eighthTriplet).ticks == 320)
+        #expect(NoteGrid.on(.whole).ticks == 3840)
         #expect(NoteGrid.off.ticks == nil)
         #expect(NoteGrid.allCases.allSatisfy { !$0.label.isEmpty })
+        #expect(NoteGrid.allCases.map(\.label) == ["끔", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T"])
     }
 
     @Test("move shifts only selected notes and preserves the rest")
@@ -238,37 +241,36 @@ struct EffectParameterSpecTests {
 
 // MARK: Bar.beat.tick
 
-@Suite("BarBeatTick")
-struct BarBeatTickTests {
+@Suite("BarBeatText")
+struct BarBeatTextTests {
     let fourFour = TimeSignature()
 
-    @Test("position ⇄ bar.beat.tick in 4/4")
+    @Test("position text in 4/4, clamped to the song start")
     func position() {
-        let p = BarBeatTick(position: 3840 * 2 + 960 + 10, signature: fourFour)
-        #expect(p.positionString == "3.2.10")
-        #expect(p.position(signature: fourFour) == 3840 * 2 + 970)
-        #expect(BarBeatTick(position: -5, signature: fourFour).positionString == "1.1.0")
+        #expect(BarBeatText.position(3840 * 2 + 960 + 10, signature: fourFour) == "3.2.10")
+        #expect(BarBeatText.parsePosition("3.2.10", signature: fourFour) == Tick(3840 * 2 + 970))
+        #expect(BarBeatText.position(-5, signature: fourFour) == "1.1.0")
     }
 
     @Test("6/8 uses eighth-note beats")
     func sixEight() {
         let ts = TimeSignature(numerator: 6, denominator: 8)
-        #expect(BarBeatTick.ticksPerBeat(ts) == 480)
-        #expect(BarBeatTick.ticksPerBar(ts) == 2880)
+        #expect(BarBeatText.position(2880 + 480, signature: ts) == "2.2.0")
+        #expect(BarBeatText.duration(2880 + 480 + 1, signature: ts) == "1.1.1")
     }
 
     @Test("parsing positions and durations")
     func parsing() {
-        #expect(BarBeatTick.parsePosition("2.1.0", signature: fourFour) == 3840)
-        #expect(BarBeatTick.parsePosition("2", signature: fourFour) == 3840)
-        #expect(BarBeatTick.parsePosition("1.5.0", signature: fourFour) == nil)
-        #expect(BarBeatTick.parsePosition("0.1.0", signature: fourFour) == nil)
-        #expect(BarBeatTick.parsePosition("a.b", signature: fourFour) == nil)
-        #expect(BarBeatTick.parsePosition("1.1.960", signature: fourFour) == nil)
-        #expect(BarBeatTick.parseDuration("1.2.0", signature: fourFour) == Tick(5760))
-        #expect(BarBeatTick.parseDuration("0.0.0", signature: fourFour) == nil)
-        #expect(BarBeatTick.parseDuration("-1", signature: fourFour) == nil)
-        #expect(BarBeatTick.durationString(3840 + 960 + 5, signature: fourFour) == "1.1.5")
+        #expect(BarBeatText.parsePosition("2.1.0", signature: fourFour) == 3840)
+        #expect(BarBeatText.parsePosition("2", signature: fourFour) == 3840)
+        #expect(BarBeatText.parsePosition("1.5.0", signature: fourFour) == nil)
+        #expect(BarBeatText.parsePosition("0.1.0", signature: fourFour) == nil)
+        #expect(BarBeatText.parsePosition("a.b", signature: fourFour) == nil)
+        #expect(BarBeatText.parsePosition("1.1.960", signature: fourFour) == nil)
+        #expect(BarBeatText.parseDuration("1.2.0", signature: fourFour) == Tick(5760))
+        #expect(BarBeatText.parseDuration("0.0.0", signature: fourFour) == nil)
+        #expect(BarBeatText.parseDuration("-1", signature: fourFour) == nil)
+        #expect(BarBeatText.duration(3840 + 960 + 5, signature: fourFour) == "1.1.5")
     }
 }
 

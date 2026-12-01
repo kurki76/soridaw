@@ -9,7 +9,7 @@ public struct PianoRollView: View {
 
     @State private var selection: Set<UUID> = []
     @State private var preview: [MIDINote]?
-    @State private var grid: NoteGrid = .sixteenth
+    @State private var grid: NoteGrid = .on(.sixteenth)
     @State private var tool: PianoRollTool = .pointer
     @State private var layout = PianoRollLayout()
     @State private var scrollOrigin: CGPoint = .zero

@@ -95,14 +95,14 @@ public struct InspectorView: View {
                 return true
             }
             CommitTextField(label: "시작",
-                            value: BarBeatTick(position: region.start, signature: signature).positionString) { text in
-                guard let start = BarBeatTick.parsePosition(text, signature: signature) else { return false }
+                            value: BarBeatText.position(region.start, signature: signature)) { text in
+                guard let start = BarBeatText.parsePosition(text, signature: signature) else { return false }
                 store.moveRegion(id: region.id, toTrack: trackID, start: start)
                 return true
             }
             CommitTextField(label: "길이",
-                            value: BarBeatTick.durationString(region.length, signature: signature)) { text in
-                guard let length = BarBeatTick.parseDuration(text, signature: signature) else { return false }
+                            value: BarBeatText.duration(region.length, signature: signature)) { text in
+                guard let length = BarBeatText.parseDuration(text, signature: signature) else { return false }
                 store.resizeRegion(id: region.id, start: region.start, length: length)
                 return true
             }

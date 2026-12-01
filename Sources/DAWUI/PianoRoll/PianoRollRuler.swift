@@ -33,8 +33,8 @@ struct PianoRollRuler: View {
     private func draw(_ ctx: GraphicsContext, visible: CGRect) {
         let palette = ThemePalette(scheme)
         ctx.fill(Path(visible), with: .color(palette.panel))
-        let perBar = BarBeatTick.ticksPerBar(signature)
-        let perBeat = BarBeatTick.ticksPerBeat(signature)
+        let perBar = signature.ticksPerBar
+        let perBeat = signature.ticksPerBeat
         // Ruler ticks are in timeline time so bar lines line up with the arrange view.
         let firstAbs = NoteEditing.snapDown(regionStart + max(0, layout.tick(atX: visible.minX)), grid: perBeat)
         let lastAbs = regionStart + layout.tick(atX: visible.maxX)
