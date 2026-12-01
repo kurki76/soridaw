@@ -12,9 +12,17 @@ struct ScheduledClip {
     var fadeOutFrames: Int64 = 0
     /// The region's own end (before overlap clipping), where the fade-out reaches zero.
     var regionEnd: Int64 = .max
+    /// Where the region fade-in starts (the region start; differs from `timelineStart` for comp pieces).
+    var regionStart: Int64
+    /// Short declicking fades at this clip's own edges (comp segments next to silence).
+    var edgeInFrames: Int64 = 0
+    var edgeOutFrames: Int64 = 0
+    /// This clip's own end (before overlap clipping), where the edge fade-out reaches zero.
+    var clipEnd: Int64
 
     init(timelineStart: Int64, timelineEnd: Int64, fileOffset: Int64, buffer: AVAudioPCMBuffer,
-         fadeInFrames: Int64 = 0, fadeOutFrames: Int64 = 0, regionEnd: Int64? = nil) {
+         fadeInFrames: Int64 = 0, fadeOutFrames: Int64 = 0, regionEnd: Int64? = nil, regionStart: Int64? = nil,
+         edgeInFrames: Int64 = 0, edgeOutFrames: Int64 = 0) {
         self.timelineStart = timelineStart
         self.timelineEnd = timelineEnd
         self.fileOffset = fileOffset
@@ -22,21 +30,33 @@ struct ScheduledClip {
         self.fadeInFrames = max(0, fadeInFrames)
         self.fadeOutFrames = max(0, fadeOutFrames)
         self.regionEnd = regionEnd ?? timelineEnd
+        self.regionStart = regionStart ?? timelineStart
+        self.edgeInFrames = max(0, edgeInFrames)
+        self.edgeOutFrames = max(0, edgeOutFrames)
+        clipEnd = timelineEnd
     }
 
-    var hasFades: Bool { fadeInFrames > 0 || fadeOutFrames > 0 }
+    var hasFades: Bool { fadeInFrames > 0 || fadeOutFrames > 0 || edgeInFrames > 0 || edgeOutFrames > 0 }
 
     /// Gain of the fades at a timeline sample.
     @inline(__always)
     func fadeGain(atTimeline position: Int64) -> Float {
         var gain: Float = 1
         if fadeInFrames > 0 {
-            let into = position - timelineStart
+            let into = position - regionStart
             if into < fadeInFrames { gain = Float(max(0, into)) / Float(fadeInFrames) }
         }
         if fadeOutFrames > 0 {
             let left = regionEnd - position
             if left < fadeOutFrames { gain = min(gain, Float(max(0, left)) / Float(fadeOutFrames)) }
+        }
+        if edgeInFrames > 0 {
+            let into = position - timelineStart
+            if into < edgeInFrames { gain = min(gain, Float(max(0, into)) / Float(edgeInFrames)) }
+        }
+        if edgeOutFrames > 0 {
+            let left = clipEnd - position
+            if left < edgeOutFrames { gain = min(gain, Float(max(0, left)) / Float(edgeOutFrames)) }
         }
         return gain
     }
@@ -46,8 +66,9 @@ struct ScheduledClip {
         guard hasFades, let data = slice.floatChannelData else { return }
         let firstTimeline = timelineStart + (bufferFrame - fileOffset)
         let frames = Int(slice.frameLength)
-        let fadeInEnd = timelineStart + fadeInFrames, fadeOutStart = regionEnd - fadeOutFrames
-        // Skip slices that lie entirely outside both fades.
+        let fadeInEnd = max(regionStart + fadeInFrames, timelineStart + edgeInFrames)
+        let fadeOutStart = min(regionEnd - fadeOutFrames, clipEnd - edgeOutFrames)
+        // Skip slices that lie entirely outside every fade.
         if firstTimeline >= fadeInEnd, firstTimeline + Int64(frames) <= fadeOutStart { return }
         for frame in 0..<frames {
             let gain = fadeGain(atTimeline: firstTimeline + Int64(frame))
@@ -148,28 +169,20 @@ struct SegmentPlanner {
         if plan.isCycleActive { pass += 1 } else { isFinished = true }
     }
 
-    /// Builds clips for a track: non-muted audio regions, sorted, with overlaps clipped
-    /// so the later-starting region wins.
+    /// Builds clips for a track: non-muted audio regions (or their comp segments), sorted,
+    /// with overlaps clipped so the later-starting region wins.
     static func clips(for track: Track, tempo: TempoMap, bundleURL: URL?, cache: AudioFileCache,
                       onError: (EngineError) -> Void) -> [ScheduledClip] {
         var clips: [ScheduledClip] = []
         for region in track.regions where !region.isMuted && region.length > 0 {
-            guard case let .audio(file, offsetSeconds) = region.content else { continue }
             do {
-                let buffer = try cache.buffer(for: AudioFileCache.resolve(file: file, bundleURL: bundleURL))
-                let start = tempo.samples(at: region.start)
-                let end = tempo.samples(at: region.start + region.length)
-                let length = Double(end - start)
-                let fadeIn = min(Self.frames(region.fadeInSeconds, tempo), length)
-                let fadeOut = min(Self.frames(region.fadeOutSeconds, tempo), length)
-                clips.append(ScheduledClip(
-                    timelineStart: start, timelineEnd: end,
-                    fileOffset: Int64((max(offsetSeconds, 0) * tempo.sampleRate).rounded()),
-                    buffer: buffer, fadeInFrames: Int64(fadeIn), fadeOutFrames: Int64(fadeOut), regionEnd: end))
+                clips += try CompPlanner.clips(for: region, tempo: tempo) { file in
+                    try cache.buffer(for: AudioFileCache.resolve(file: file, bundleURL: bundleURL))
+                }
             } catch let error as EngineError {
                 onError(error)
             } catch {
-                onError(.audioFileUnreadable(file))
+                onError(.audioFileUnreadable(region.name))
             }
         }
         clips.sort { $0.timelineStart < $1.timelineStart }

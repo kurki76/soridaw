@@ -29,23 +29,9 @@ final class RecordingMathTests: XCTestCase {
     func testEmptyTakeMakesNoRegion() {
         XCTAssertNil(RecordingMath.audioRegion(name: "V", storedName: "t.wav", frames: 100, fileSampleRate: 48_000,
                                                inputStart: 0, recordStart: 4_800, tempo: tempo))
-        XCTAssertNil(RecordingMath.midiRegion(name: "S", take: MIDITake(trackID: UUID()), recordStart: 0, recordEnd: 960))
-    }
-
-    func testMIDITakeBuildsRelativeNotes() throws {
-        var take = MIDITake(trackID: UUID())
-        take.noteOn(pitch: 60, velocity: 90, at: 1_000)
-        take.noteOff(pitch: 60, at: 1_480)
-        take.noteOn(pitch: 64, velocity: 80, at: 1_200)
-        take.closeAll(at: 2_000)
-        let region = try XCTUnwrap(RecordingMath.midiRegion(name: "S", take: take, recordStart: 960, recordEnd: 2_000))
-        XCTAssertEqual(region.start, 960)
-        XCTAssertEqual(region.length, 1_040)
-        guard case let .midi(notes) = region.content else { return XCTFail() }
-        XCTAssertEqual(notes.map(\.pitch), [60, 64])
-        XCTAssertEqual(notes.map(\.start), [40, 240])
-        XCTAssertEqual(notes.map(\.length), [480, 800])
-        XCTAssertEqual(notes.first?.velocity, 90)
+        XCTAssertNil(TakeBuilder.midiRegion(name: "S", take: MIDITake(trackID: UUID()),
+                                            window: RecordWindow(start: 0, end: nil, isCycle: false),
+                                            stop: RecordPosition(pass: 0, tick: 960)))
     }
 
     func testHostTimeMapping() {

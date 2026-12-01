@@ -13,6 +13,9 @@ final class TransportPlan: @unchecked Sendable {
     let cycleStart: Int64
     let cycleEnd: Int64
     let isMetronomeOn: Bool
+    /// Tempo and meter map for metronome beats (timeline samples).
+    let grid: BeatGrid
+    /// Count-in beat length and bar size (tempo and meter at the record start).
     let samplesPerBeat: Double
     let beatsPerBar: Int
     /// Engine time where a recording count-in starts clicking (== `anchor` when there is none).
@@ -20,8 +23,8 @@ final class TransportPlan: @unchecked Sendable {
 
     init(generation: Int64 = 0, isPlaying: Bool = false, anchor: Int64 = 0, startPosition: Int64 = 0,
          cycleEnabled: Bool = false, cycleStart: Int64 = 0, cycleEnd: Int64 = 0,
-         isMetronomeOn: Bool = false, samplesPerBeat: Double = 24_000, beatsPerBar: Int = 4,
-         countInStart: Int64? = nil) {
+         isMetronomeOn: Bool = false, grid: BeatGrid = .standard,
+         samplesPerBeat: Double = 24_000, beatsPerBar: Int = 4, countInStart: Int64? = nil) {
         self.generation = generation
         self.isPlaying = isPlaying
         self.anchor = anchor
@@ -30,6 +33,7 @@ final class TransportPlan: @unchecked Sendable {
         self.cycleStart = cycleStart
         self.cycleEnd = cycleEnd
         self.isMetronomeOn = isMetronomeOn
+        self.grid = grid
         self.samplesPerBeat = max(samplesPerBeat, 1)
         self.beatsPerBar = max(beatsPerBar, 1)
         self.countInStart = min(countInStart ?? anchor, anchor)
@@ -55,6 +59,13 @@ final class TransportPlan: @unchecked Sendable {
         return past >= 0 && past % cycleLength == 0
     }
 
+    /// Cycle pass of an elapsed sample count: 0 until the first wrap, then 1, 2, ...
+    func pass(atElapsed elapsed: Int64) -> Int {
+        guard isCycleActive else { return 0 }
+        let past = startPosition + elapsed - cycleEnd
+        return past < 0 ? 0 : Int(past / cycleLength) + 1
+    }
+
     /// Timeline position for an engine time, clamped to the start while pre-rolling.
     func timeline(atEngineTime time: Int64) -> Int64 {
         guard isPlaying, time > anchor else { return startPosition }
@@ -64,8 +75,8 @@ final class TransportPlan: @unchecked Sendable {
     func with(isMetronomeOn: Bool) -> TransportPlan {
         TransportPlan(generation: generation, isPlaying: isPlaying, anchor: anchor, startPosition: startPosition,
                       cycleEnabled: isCycleActive, cycleStart: cycleStart, cycleEnd: cycleEnd,
-                      isMetronomeOn: isMetronomeOn, samplesPerBeat: samplesPerBeat, beatsPerBar: beatsPerBar,
-                      countInStart: countInStart)
+                      isMetronomeOn: isMetronomeOn, grid: grid, samplesPerBeat: samplesPerBeat,
+                      beatsPerBar: beatsPerBar, countInStart: countInStart)
     }
 }
 

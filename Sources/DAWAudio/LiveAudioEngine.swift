@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import DAWCore
 
 /// `AudioEngineControlling` on top of AVAudioEngine.
@@ -15,10 +16,13 @@ public final class LiveAudioEngine: AudioEngineControlling {
     static let refillInterval: TimeInterval = 0.25
     /// Longest the main thread waits for the first render after (re)starting the engine.
     static let renderWaitSeconds = 0.25
+    /// Requested I/O buffer: effect automation is applied once per render cycle.
+    static let ioBufferFrames: UInt32 = 256
 
     let engine = AVAudioEngine()
     private(set) var graph: EngineGraph
     private var settings = TransportSettings()
+    private var punch: (isEnabled: Bool, start: Tick, end: Tick) = (false, 0, ticksPerQuarter * 16)
     private var parkedPosition: Tick = 0
     private var refillTimer: Timer?
     private var configurationObserver: NSObjectProtocol?
@@ -26,6 +30,8 @@ public final class LiveAudioEngine: AudioEngineControlling {
     // Recording
     private(set) var isRecording = false
     private var recordStartTick: Tick = 0
+    /// Range the current recording keeps (cycle and punch at record start).
+    private var recordWindow = RecordWindow(start: 0, end: nil, isCycle: false)
     /// Transport plan in force when recording began; input timestamps are mapped with it.
     private var recordPlan: TransportPlan?
     private var midiTakes: [UUID: MIDITake] = [:]
@@ -80,6 +86,9 @@ public final class LiveAudioEngine: AudioEngineControlling {
         state.cycleEnd = settings.cycleEnd
         state.isMetronomeOn = settings.isMetronomeOn
         state.isCountingIn = isCountingIn
+        state.isPunchEnabled = punch.isEnabled
+        state.punchStart = punch.start
+        state.punchEnd = punch.end
         return state
     }
 
@@ -114,7 +123,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         if isRecording { pendingRecordedRegions.merge(finishRecording()) { $1 } }
         guard isPlaying else { return }
         parkedPosition = currentTick
-        graph.stopTransport(atTick: parkedPosition, settings: effectiveSettings)
+        graph.stopTransport(atTick: parkedPosition, settings: settings)
         refillTimer?.invalidate()
         refillTimer = nil
     }
@@ -150,10 +159,14 @@ public final class LiveAudioEngine: AudioEngineControlling {
         midiTakes = Dictionary(uniqueKeysWithValues: armed.filter { $0.kind == .instrument }.map { ($0.id, MIDITake(trackID: $0.id)) })
         pendingRecordedRegions = [:]
         isRecording = true
-        // Recording runs linearly (no cycle) from the current position.
+        // Records from the current position; with the cycle on, every pass becomes a take.
         let start = isPlaying ? currentTick : parkedPosition
         recordStartTick = start
-        restartTransport(at: start, countInFrames: graph.countInFrames(bars: graph.project.countInBars))
+        let cycles = settings.isCycleEnabled && settings.cycleEnd > settings.cycleStart && start < settings.cycleEnd
+        recordWindow = RecordWindow(recordStart: start,
+                                    cycle: cycles ? (settings.cycleStart, settings.cycleEnd) : nil,
+                                    punch: punch.isEnabled ? (punch.start, punch.end) : nil)
+        restartTransport(at: start, countInFrames: graph.countInFrames(bars: graph.project.countInBars, at: start))
         recordPlan = graph.transport.value
     }
 
@@ -169,27 +182,57 @@ public final class LiveAudioEngine: AudioEngineControlling {
     public func noteOn(trackID: UUID, pitch: UInt8, velocity: UInt8) {
         guard let synth = graph.strips[trackID]?.synth else { return }
         synth.liveNotes.push(LiveNote(pitch: min(pitch, 127), velocity: max(1, min(velocity, 127)), isOn: true))
-        if isRecording { midiTakes[trackID]?.noteOn(pitch: pitch, velocity: velocity, at: currentTick) }
+        if isRecording { midiTakes[trackID]?.noteOn(pitch: pitch, velocity: velocity, at: recordPosition) }
     }
 
     public func noteOff(trackID: UUID, pitch: UInt8) {
         guard let synth = graph.strips[trackID]?.synth else { return }
         synth.liveNotes.push(LiveNote(pitch: min(pitch, 127), velocity: 0, isOn: false))
-        if isRecording { midiTakes[trackID]?.noteOff(pitch: pitch, at: currentTick) }
+        if isRecording { midiTakes[trackID]?.noteOff(pitch: pitch, at: recordPosition) }
+    }
+
+    public func controlChange(trackID: UUID, kind: MIDIControlEvent.Kind, value: Double) {
+        guard let synth = graph.strips[trackID]?.synth, value.isFinite else { return }
+        let clamped = kind == .pitchBend ? min(max(value, -1), 1) : min(max(value, 0), 1)
+        let controller = SynthController(kind)
+        if controller != .none {
+            synth.liveNotes.push(LiveNote(pitch: 0, velocity: 0, isOn: false, controller: controller, value: Float(clamped)))
+        }
+        if isRecording { midiTakes[trackID]?.control(kind, value: clamped, at: recordPosition) }
+    }
+
+    public func setPunch(enabled: Bool, start: Tick, end: Tick) {
+        punch = (enabled, max(0, min(start, end)), max(0, max(start, end)))
     }
 
     public func meter(for trackID: UUID?) -> MeterLevel {
         guard let trackID else { return graph.masterMeter.level }
+        if let bus = graph.buses[trackID] { return bus.meter.level }
         guard let strip = graph.strips[trackID] else { return MeterLevel() }
         if strip.kind == .audio, strip.track.isRecordArmed { return inputMeter(for: strip.track) }
         return strip.meter.level
     }
 
     public func bounce(to url: URL, from start: Tick, to end: Tick) async throws {
+        try await bounce(to: url, from: start, to: end, format: .wav(bitDepth: 24), normalize: false)
+    }
+
+    public func bounce(to url: URL, from start: Tick, to end: Tick, format: ExportFormat, normalize: Bool) async throws {
         let project = graph.project
         let bundleURL = graph.bundleURL
         try await Task.detached(priority: .userInitiated) {
-            try OfflineRenderer.bounce(project: project, bundleURL: bundleURL, to: url, from: start, to: end)
+            try Exporter.bounce(project: project, bundleURL: bundleURL, to: url, from: start, to: end,
+                                format: format, normalize: normalize)
+        }.value
+    }
+
+    public func bounceStems(to folder: URL, trackIDs: [UUID], from start: Tick, to end: Tick,
+                            format: ExportFormat) async throws -> [UUID: URL] {
+        let project = graph.project
+        let bundleURL = graph.bundleURL
+        return try await Task.detached(priority: .userInitiated) {
+            try Exporter.stems(project: project, bundleURL: bundleURL, folder: folder, trackIDs: trackIDs,
+                               from: start, to: end, format: format)
         }.value
     }
 
@@ -207,10 +250,13 @@ public final class LiveAudioEngine: AudioEngineControlling {
 
     private var isPlaying: Bool { graph.transport.value.isPlaying }
 
-    private var effectiveSettings: TransportSettings {
-        var effective = settings
-        if isRecording { effective.isCycleEnabled = false }
-        return effective
+    /// Cycle pass and tick of the last rendered sample (for recording live events).
+    private var recordPosition: RecordPosition {
+        let plan = graph.transport.value
+        guard plan.isPlaying else { return RecordPosition(pass: 0, tick: parkedPosition) }
+        let elapsed = max(0, graph.clock.renderedUpTo.load() - plan.anchor)
+        return RecordPosition(pass: plan.pass(atElapsed: elapsed),
+                              tick: graph.tempo.tick(atSample: plan.timeline(atElapsed: elapsed)))
     }
 
     /// Render-time position: derived from the last block the clock node rendered.
@@ -239,7 +285,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         startEngineIfNeeded()
         let anchor = engineTimeNow() + leadFrames + max(0, countInFrames)
         parkedPosition = tick
-        graph.startTransport(atTick: tick, anchor: anchor, settings: effectiveSettings,
+        graph.startTransport(atTick: tick, anchor: anchor, settings: settings,
                              horizon: leadFrames + Int64(Self.scheduleLookaheadSeconds * graph.sampleRate),
                              countInFrames: countInFrames)
         startRefillTimer()
@@ -269,11 +315,23 @@ public final class LiveAudioEngine: AudioEngineControlling {
     private func startEngineIfNeeded() {
         guard !engine.isRunning else { return }
         graph.clock.renderedUpTo.store(-1)
+        requestIOBufferSize()
         do {
             try engine.start()
         } catch {
             report(.renderFailed("Audio engine failed to start: \(error.localizedDescription)"))
         }
+    }
+
+    /// Asks the output device for 256-frame render cycles (best effort; the device may refuse).
+    private func requestIOBufferSize() {
+        guard let unit = engine.outputNode.audioUnit else { return }
+        var frames = Self.ioBufferFrames
+        var current: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        let status = AudioUnitGetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &current, &size)
+        guard status != noErr || current > frames else { return }
+        AudioUnitSetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &frames, size)
     }
 
     private func handleConfigurationChange() {
@@ -326,15 +384,14 @@ public final class LiveAudioEngine: AudioEngineControlling {
 
     /// Ends capture and builds regions. Leaves the transport running.
     func finishRecording() -> [UUID: Region] {
-        let stopTick = currentTick
+        let stop = recordPosition
         let plan = recordPlan ?? graph.transport.value
         recordPlan = nil
         isRecording = false
-        var regions = finishAudioTakes(recordStartTick: recordStartTick, plan: plan)
-        for (trackID, var take) in midiTakes {
-            take.closeAll(at: stopTick)
+        var regions = finishAudioTakes(recordStartTick: recordStartTick, window: recordWindow, plan: plan)
+        for (trackID, take) in midiTakes {
             let name = graph.project.tracks.first { $0.id == trackID }?.name ?? "Take"
-            if let region = RecordingMath.midiRegion(name: name, take: take, recordStart: recordStartTick, recordEnd: stopTick) {
+            if let region = TakeBuilder.midiRegion(name: name, take: take, window: recordWindow, stop: stop) {
                 regions[trackID] = region
             }
         }

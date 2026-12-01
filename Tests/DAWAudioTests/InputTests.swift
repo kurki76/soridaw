@@ -117,8 +117,10 @@ final class InputMonitorRenderTests: XCTestCase {
 
     private func render(_ tracks: [Track], ring: InputRing, frames: Tick = ticksPerQuarter / 4) throws -> AVAudioPCMBuffer {
         let rings = SnapshotBox(ring)
-        return try OfflineRenderer(project: Fixture.project(tracks), bundleURL: nil, inputRings: rings)
-            .renderBuffer(from: 0, to: frames)
+        let renderer = try OfflineRenderer(project: Fixture.project(tracks), bundleURL: nil, inputRings: rings)
+        // The test ring does not grow while rendering: one big cycle keeps the monitor from re-syncing.
+        renderer.cycleFrames = OfflineRenderer.maximumFrameCount
+        return try renderer.renderBuffer(from: 0, to: frames)
     }
 
     private func constantRing() -> InputRing {
