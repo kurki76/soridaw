@@ -156,8 +156,12 @@ public extension TimeSignature {
 }
 
 public extension Project {
+    /// Beat length of the initial `timeSignature` (use `timeSignature(at:)` after meter changes).
     var ticksPerBeat: Tick { timeSignature.ticksPerBeat }
+    /// Bar length of the initial `timeSignature` (use `meterMap` after meter changes).
     var ticksPerBar: Tick { timeSignature.ticksPerBar }
-    func position(at tick: Tick) -> BarBeatTick { timeSignature.position(at: tick) }
-    func tick(at position: BarBeatTick) -> Tick { timeSignature.tick(at: position) }
+    /// Bar.beat.tick following `meterChanges`.
+    func position(at tick: Tick) -> BarBeatTick { meterMap.position(at: tick) }
+    /// Absolute tick following `meterChanges`.
+    func tick(at position: BarBeatTick) -> Tick { meterMap.tick(at: position) }
 }
