@@ -92,9 +92,11 @@ public enum AudioFileInfo {
                 // Size -1 means "to end of file". The first 4 bytes are the edit count.
                 let dataBytes = (rawSize < 0 ? fileSize - body : min(Int(rawSize), fileSize - body)) - 4
                 guard dataBytes > 0 else { return nil }
-                return Double(dataBytes / bytesPerPacket * framesPerPacket) / rate
+                // Double math: hostile packet sizes must not overflow Int.
+                return Double(dataBytes / bytesPerPacket) * Double(framesPerPacket) / rate
             }
-            guard rawSize >= 0 else { return nil }
+            // A chunk running past what we read cannot be followed (and must not overflow).
+            guard rawSize >= 0, rawSize <= Int64(b.count - body) else { return nil }
             offset = body + Int(rawSize)
         }
         return nil

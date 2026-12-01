@@ -64,6 +64,20 @@ final class AudioFileInfoTests: XCTestCase {
         XCTAssertNil(duration(caf(dataSize: 4, payload: 0)))
     }
 
+    func testHostileCAFDoesNotTrap() {
+        // Chunk with an enormous size before the data chunk.
+        var d = Data("caff".utf8) + Fixture.be16(1) + Fixture.be16(0)
+        d += Data("free".utf8) + Fixture.be64(UInt64(Int64.max)) + Data(count: 16)
+        XCTAssertNil(duration(d))
+        // Huge frames-per-packet must not overflow.
+        var big = Data("caff".utf8) + Fixture.be16(1) + Fixture.be16(0)
+        big += Data("desc".utf8) + Fixture.be64(32)
+        big += Fixture.be64(Double(48_000).bitPattern) + Data("lpcm".utf8) + Fixture.be32(0)
+        big += Fixture.be32(1) + Fixture.be32(0xFFFF_FFFF) + Fixture.be32(2) + Fixture.be32(16)
+        big += Data("data".utf8) + Fixture.be64(UInt64(bitPattern: -1)) + Fixture.be32(0) + Data(count: 1 << 16)
+        XCTAssertNotNil(duration(big))
+    }
+
     func testUnknownAndTinyInputs() {
         XCTAssertNil(duration(Data("OggS".utf8) + Data(count: 20)))
         XCTAssertNil(duration(Data([1, 2, 3])))
