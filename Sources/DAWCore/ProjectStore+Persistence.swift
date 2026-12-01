@@ -158,11 +158,31 @@ extension ProjectStore {
         guard let data = fm.contents(atPath: file.path) else {
             throw ProjectStoreError.projectFileMissing(path: url.path)
         }
-        let project = try decodeProject(data)
+        let project = repairingBusRouting(try decodeProject(data))
         let store = ProjectStore(project: project)
         store.bundleURL = url
         store.missingAudioFiles = missingAudio(in: project, audioDir: url.appendingPathComponent(audioFolderName))
         return store
+    }
+
+    /// Defends against hand-edited or foreign files (the editing API never produces these): sends
+    /// to buses that do not exist are dropped together with their send-level lanes, and outputs to
+    /// missing buses go back to the master. Applied on open, outside the undo history.
+    static func repairingBusRouting(_ project: Project) -> Project {
+        let busIDs = Set(project.buses.map(\.id))
+        var p = project
+        for ti in p.tracks.indices {
+            let dropped = Set(p.tracks[ti].sends.filter { !busIDs.contains($0.busID) }.map(\.id))
+            if !dropped.isEmpty {
+                p.tracks[ti].sends.removeAll { dropped.contains($0.id) }
+                p.tracks[ti].automation.removeAll { lane in
+                    if case let .sendLevel(sendID) = lane.target { return dropped.contains(sendID) }
+                    return false
+                }
+            }
+            if let out = p.tracks[ti].outputBusID, !busIDs.contains(out) { p.tracks[ti].outputBusID = nil }
+        }
+        return p
     }
 
     private struct VersionProbe: Decodable { let formatVersion: Int }
