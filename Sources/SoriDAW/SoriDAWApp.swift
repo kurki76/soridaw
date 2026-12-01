@@ -13,6 +13,7 @@ struct SoriDAWApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var engine: LiveAudioEngine
     @State private var store: ProjectStore
+    @State private var midi: MIDIInput?
 
     init() {
         let engine = LiveAudioEngine()
@@ -30,10 +31,18 @@ struct SoriDAWApp: App {
             .onReceive(NotificationCenter.default.publisher(for: .soriOpenPianoRoll)) { note in
                 PianoRollBridge.forward(note)
             }
+            .task { startMIDI() }
         }
         .commands {
             SoriCommands(onOpen: { store = EngineWiring.wire($0, to: engine) })
             HelpCommands()
         }
+    }
+
+    private func startMIDI() {
+        guard midi == nil else { return }
+        let input = MIDIInput(engine: engine, currentStore: { [store = $store] in store.wrappedValue })
+        input.start()
+        midi = input
     }
 }
