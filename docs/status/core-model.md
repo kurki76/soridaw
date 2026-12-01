@@ -1,5 +1,25 @@
 # core-model 상태
 
+## M3 마무리 라운드 (계약 v3.2) — 완료
+브랜치 `zzigee/core-model` · `swift build` / 전체 `swift test` 통과 (DAWCoreTests 271개, 신규 22개). 계약 파일은 수정하지 않음.
+- `setPunch(_ settings: PunchSettings)` "Punch Range" (`ProjectStore+Punch.swift`) — 실행 취소 1단계, 결과가 같으면 단계 없음.
+  틱은 `0...maxTimelineTick`로 클램프, start > end면 맞바꿈, 같으면 end를 1틱 늘림(타임라인 끝이면 start를 1틱 당김). `isEnabled`는 그대로.
+- 저장: `takes[].content`의 절대 경로 오디오도 리전 `content`와 같은 규칙으로 번들 `audio/`에 복사·파일 이름으로 바꿈
+  (같은 경로 1회 복사, 리전과 테이크가 매핑 공유, 같은 이름·다른 내용이면 `Pass 2.wav` 식). 이름 충돌로 바뀐 상대 이름도 테이크에 반영.
+  `missingAudioFiles`(저장·열기)에 테이크가 가리키는 파일도 포함된다.
+- `Take.midiControllers`:
+  - 활성화(`setActiveTake`, 전체를 덮는 세그먼트 1개의 `setCompSegments`, `removeTake` 후 자동 활성화, `addTake(makeActive:)`)는
+    MIDI 테이크의 컨트롤러를 리전 `midiControllers`로 복사한다(테이크에 없으면 리전 컨트롤러도 비워짐).
+  - 테이크가 없던 리전에 첫 `addTake`를 하면 "Take 1"이 리전의 현재 컨트롤러를 가져간다. MIDI 테이크에 준 컨트롤러는 정리(클램프·정렬)해 유지, 오디오 테이크는 비움.
+  - `flattenComp`(MIDI): 각 세그먼트 안의 테이크 컨트롤러를 합치고, 세그먼트 시작 직전에 걸려 있던 각 컨트롤러 값을 세그먼트 시작에 다시 넣는다.
+  - 분할·`trimRegion`(줄이기/왼쪽 늘리기)·겹침 정리: 테이크 컨트롤러도 리전 컨트롤러와 같은 규칙으로 자르고 옮긴다(새 시작에 유지 값 재삽입).
+- 알려진 문제
+  - 여러 세그먼트로 컴프된 MIDI 리전의 `midiControllers`는 `setCompSegments`가 바꾸지 않는다(활성 테이크 1개일 때만 복사).
+    엔진은 컴프 중에도 리전 컨트롤러를 재생하므로, 평탄화 전에는 세그먼트별 테이크 컨트롤러가 들리지 않는다.
+  - 평탄화 시 앞 세그먼트에서 켜진 값(서스테인 등)은 다음 세그먼트 테이크에 그 컨트롤러 이벤트가 없으면 계속 유지된다(기본값으로 되돌리지 않음).
+  - `setControllers`/노트 편집은 활성 테이크에 반영되지 않는다(노트와 같은 기존 동작) — 다른 테이크로 바꿨다 돌아오면 리전 편집이 사라진다.
+- arrange-ui: `store.setPunch(...)` 후 `store.project.punch`를 엔진 `setPunch`에 넘기면 된다.
+
 ## M3 후속 (lead-m3-followups) — 완료
 브랜치 `zzigee/core-model` · `swift build` / 전체 `swift test` 통과 (DAWCoreTests 249개, 신규 15개). 계약 파일은 수정하지 않음.
 - `setAutomationMode(busID:_:)` "Automation Mode" — 실행 취소 1단계, 같은 값·없는 버스는 단계 없음(계약 v3.1 `Bus.automationMode`).
