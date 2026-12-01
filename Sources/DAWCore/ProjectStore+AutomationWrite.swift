@@ -26,18 +26,15 @@ extension ProjectStore {
     /// True while an automation write pass is open.
     public var isWritingAutomation: Bool { automationWrite != nil && isInGesture }
 
-    /// Starts writing to a lane. `mode` defaults to the owning track's mode when it is touch or
-    /// latch, otherwise touch (buses and the master have no mode of their own). An open pass is
-    /// ended first.
+    /// Starts writing to a lane. `mode` defaults to the owning track's or bus's mode when it is
+    /// latch, otherwise touch (the master has no mode of its own and counts as read). An open pass
+    /// is ended first.
     /// - Returns: false when the lane does not exist.
     @discardableResult
     public func beginAutomationWrite(owner: AutomationOwner, laneID: UUID, mode: AutomationMode? = nil) -> Bool {
         if automationWrite != nil { endAutomationWrite() }
         guard let lane = automationLane(owner: owner, laneID: laneID) else { return false }
-        var resolved = mode ?? .touch
-        if mode == nil, case let .track(id) = owner, let m = track(id: id)?.automationMode, m == .latch {
-            resolved = m
-        }
+        var resolved = mode ?? storedAutomationMode(of: owner)
         if resolved != .latch { resolved = .touch }
         beginGesture("Write Automation")
         automationWrite = AutomationWriteSession(owner: owner, laneID: laneID, mode: resolved, original: lane.points)
@@ -77,6 +74,15 @@ extension ProjectStore {
         guard activeAutomationWrite() != nil else { return }
         automationWrite = nil
         cancelGesture()
+    }
+
+    /// The owner's stored mode; the master has none and reads as `.read`.
+    private func storedAutomationMode(of owner: AutomationOwner) -> AutomationMode {
+        switch owner {
+        case let .track(id): track(id: id)?.automationMode ?? .read
+        case let .bus(id): bus(id: id)?.automationMode ?? .read
+        case .master: .read
+        }
     }
 
     /// The open session, dropping a stale one whose gesture was ended elsewhere (e.g. by undo).

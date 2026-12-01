@@ -93,6 +93,11 @@ extension ProjectStore {
         updateTrack(id: trackID, actionName: "Automation Mode") { $0.automationMode = mode }
     }
 
+    /// Sets how a bus plays/records automation (one undo step; setting the current mode adds none).
+    public func setAutomationMode(busID: UUID, _ mode: AutomationMode) {
+        updateBus(id: busID, actionName: "Automation Mode") { $0.automationMode = mode }
+    }
+
     /// Removes an effect slot from a track and the track lanes that target it.
     public func removeTrackEffect(trackID: UUID, slotID: UUID) {
         updateTrack(id: trackID, actionName: "Remove Effect") { t in
