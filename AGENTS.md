@@ -9,8 +9,8 @@
 | main (리드) | `Package.swift`, `Sources/SoriDAW/`, `README.md`, `docs/`, CI | `docs/agents/lead.md` |
 | core-model | `Sources/DAWCore/` 중 계약 파일 외 신규 파일, `Tests/DAWCoreTests/` | `docs/agents/core-model.md` |
 | audio-engine | `Sources/DAWAudio/`, `Tests/DAWAudioTests/` | `docs/agents/audio-engine.md` |
-| arrange-ui | `Sources/DAWUI/Arrange/`, `Sources/DAWUI/Shell/`, `Sources/DAWUI/Theme/` | `docs/agents/arrange-ui.md` |
-| editors-ui | `Sources/DAWUI/PianoRoll/`, `Sources/DAWUI/Mixer/`, `Sources/DAWUI/Inspector/` | `docs/agents/editors-ui.md` |
+| arrange-ui | `Sources/DAWUI/Arrange/`, `Sources/DAWUI/Shell/`, `Sources/DAWUI/Theme/`, `Tests/DAWUITests/Arrange*`·`Interaction*` | `docs/agents/arrange-ui.md` |
+| editors-ui | `Sources/DAWUI/PianoRoll/`, `Sources/DAWUI/Mixer/`, `Sources/DAWUI/Inspector/`, `Tests/DAWUITests/Editors*` | `docs/agents/editors-ui.md` |
 
 ## 규칙
 1. 자기 소유 경로 밖의 파일은 수정하지 않는다. 필요하면 `docs/requests/<워크스페이스>-<주제>.md`에 요청을 남긴다.

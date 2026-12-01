@@ -15,7 +15,10 @@ macOS 네이티브(Swift / SwiftUI / AVAudioEngine) 디지털 오디오 워크�
     swift test
     swift run SoriDAW
 
-요구 사항: macOS 14+, Xcode 15+ (Swift 5.9+).
+요구 사항: macOS 14+, Xcode 16+ (테스트에 Swift Testing 사용).
 
 ## 구조
-`docs/ARCHITECTURE.md`, 협업 규칙은 `AGENTS.md` 참고.
+`docs/ARCHITECTURE.md`, 협업 규칙은 `AGENTS.md` 참고. 녹음용 앱 번들·권한은 `docs/APP_PACKAGING.md`.
+
+## 라이선스
+MIT — `LICENSE` 참고.
