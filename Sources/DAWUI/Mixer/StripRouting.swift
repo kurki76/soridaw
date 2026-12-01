@@ -59,7 +59,7 @@ struct AutomationModeMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("오토메이션 모드: \(RoutingText.modeName(mode)) · 터치/래치는 재생 중 페이더·팬 움직임을 기록")
+        .help("오토메이션 모드: \(RoutingText.modeName(mode)) · 읽기/터치/래치는 재생 중 레인 값을 따라가고, 터치/래치는 페이더·팬·센드·이펙트 움직임을 기록")
         .accessibilityLabel("\(ownerName) 오토메이션 모드")
         .accessibilityValue(RoutingText.modeName(mode))
     }
@@ -97,6 +97,7 @@ struct SendsView: View {
     let track: Track
     let buses: [Bus]
     let store: ProjectStore
+    let engine: any AudioEngineControlling
 
     @Environment(\.colorScheme) private var scheme
 
@@ -131,8 +132,11 @@ struct SendsView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            SendKnob(level: send.level, label: "\(track.name) \(name) 센드",
-                     edit: sendEdit(send))
+            MixerAutomatedValue(engine: engine, lanes: track.automation, target: .sendLevel(send.id),
+                                mode: track.automationMode, staticValue: send.level,
+                                denormalize: AutomationValue.gain(fromNormalized:)) { level, _ in
+                SendKnob(level: level, label: "\(track.name) \(name) 센드", edit: sendEdit(send))
+            }
         }
         .frame(height: 20)
         .contextMenu {
@@ -153,10 +157,7 @@ struct SendsView: View {
     }
 
     private func sendEdit(_ send: Send) -> LiveEdit<Double> {
-        let store = store, trackID = track.id, sendID = send.id
-        return .store(store, "Send Level") { level in
-            store.setSend(trackID: trackID, sendID: sendID, level: level)
-        }
+        MixerAutomationEdits.sendLevel(store: store, engine: engine, track: track, sendID: send.id)
     }
 
     @ViewBuilder

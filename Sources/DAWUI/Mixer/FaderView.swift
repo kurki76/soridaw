@@ -107,6 +107,8 @@ struct PanControl: View {
     let pan: Double
     let label: String
     let edit: LiveEdit<Double>
+    /// True while `pan` is the automation value at the playhead (readout turns accent).
+    var isAutomated = false
 
     @GestureState private var drag: LiveDrag?
     @Environment(\.colorScheme) private var scheme
@@ -132,7 +134,7 @@ struct PanControl: View {
             .frame(width: Self.width, height: 12)
             Text(MixerMath.formatPan(value))
                 .font(SoriFont.captionNumber)
-                .foregroundStyle(SoriColor.secondaryText)
+                .foregroundStyle(isAutomated && drag == nil ? SoriColor.accent : SoriColor.secondaryText)
         }
         .contentShape(Rectangle())
         .gesture(

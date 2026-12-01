@@ -5,6 +5,10 @@ import SwiftUI
 /// `update` applies a chain edit to the owner (one undo step, or live inside a slider drag).
 struct EffectEditorSection: View {
     let store: ProjectStore
+    /// Needed for automation writes; nil = plain live edits.
+    let engine: (any AudioEngineControlling)?
+    let owner: AutomationOwner
+    let mode: AutomationMode
     let effects: [EffectSlot]
     let update: @MainActor (_ actionName: String, _ change: @escaping ([EffectSlot]) -> [EffectSlot]) -> Void
 
@@ -49,11 +53,18 @@ struct EffectEditorSection: View {
                 ParameterSlider(label: spec.label,
                                 normalized: EffectParameterSpec.normalized(slot, key: spec.key),
                                 format: spec.format(normalized:),
-                                edit: .store(store, "Edit Effect") { n in
-                    update("Edit Effect") { EffectChainEditing.setting(spec.key, to: n, slot: slot.id, in: $0) }
-                })
+                                edit: parameterEdit(slot, key: spec.key))
             }
         }
         .opacity(slot.isBypassed ? 0.6 : 1)
+    }
+
+    /// Slider drag: a live edit, or an automation write in touch/latch while playing.
+    private func parameterEdit(_ slot: EffectSlot, key: String) -> LiveEdit<Double> {
+        let update = update, slotID = slot.id
+        return MixerAutomationEdits.effectParameter(store: store, engine: engine, owner: owner, mode: mode,
+                                                    slotID: slotID, key: key) { n in
+            update("Edit Effect") { EffectChainEditing.setting(key, to: n, slot: slotID, in: $0) }
+        }
     }
 }

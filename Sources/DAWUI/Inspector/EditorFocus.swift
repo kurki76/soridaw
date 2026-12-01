@@ -12,6 +12,9 @@ final class EditorFocus {
     var effectSlotID: UUID?
     /// The bus shown in the inspector. A track selection in the store takes precedence.
     var busID: UUID?
+    /// Master strip "기록" toggle: master fader drags during playback write the master volume lane
+    /// (touch). The contract has no master automation mode, so this is session UI state.
+    var isMasterAutomationWriteEnabled = false
 
     /// The focused slot on `track`, or nil if focus belongs to another track.
     func focusedSlot(in track: Track) -> EffectSlot? {

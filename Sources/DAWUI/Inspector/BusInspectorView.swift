@@ -5,6 +5,7 @@ import SwiftUI
 /// automation mode and its effect chain.
 struct BusInspectorView: View {
     let store: ProjectStore
+    let engine: (any AudioEngineControlling)?
     let bus: Bus
 
     var body: some View {
@@ -12,7 +13,8 @@ struct BusInspectorView: View {
             VStack(spacing: 0) {
                 busSection
                 inputsSection
-                EffectEditorSection(store: store, effects: bus.effects) { name, change in
+                EffectEditorSection(store: store, engine: engine, owner: .bus(bus.id), mode: bus.automationMode,
+                                    effects: bus.effects) { name, change in
                     store.updateBus(id: bus.id, actionName: name) { $0.effects = change($0.effects) }
                 }
             }
