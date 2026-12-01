@@ -22,7 +22,8 @@ public extension Region {
     /// Audio offsets advance by the trimmed time (tempo map aware); MIDI keeps notes that start
     /// inside the slice (rebased to the new start). Takes are cut the same way, comp segments are
     /// clipped and rebased, controller events inside are rebased and the value each controller
-    /// had at the cut is carried to the new start. A fade survives only on an edge that was not
+    /// had at the cut is carried to the new start. A slice lying entirely in a comp gap is muted
+    /// (see `mutedIfOnlyCompGap`). A fade survives only on an edge that was not
     /// cut and is clamped to the slice length. Returns nil when the slice is empty.
     func slice(from: Tick, to: Tick, in project: Project) -> Region? {
         let lo = max(from, start), hi = min(to, end)
@@ -45,6 +46,7 @@ public extension Region {
             return e > s ? CompSegment(start: s - cut, length: e - s, takeID: seg.takeID) : nil
         }
         r.midiControllers = Self.slicedControllers(midiControllers, cut: cut, length: r.length)
+        r = r.mutedIfOnlyCompGap(from: self)
         return r == self ? r : r.clampingFades(in: project)
     }
 
