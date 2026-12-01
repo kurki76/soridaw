@@ -26,6 +26,7 @@ final class SynthCore: @unchecked Sendable {
     private var lastGeneration: Int64 = -1
     private var wasPlaying = false
     private var voiceOrder: Int64 = 0
+    private var lastProgram: ObjectIdentifier?
 
     init(sampleRate: Double, transport: SnapshotBox<TransportPlan>, patch: SynthPatch) {
         self.sampleRate = sampleRate
@@ -73,13 +74,27 @@ final class SynthCore: @unchecked Sendable {
             lastGeneration = plan.generation
         }
         wasPlaying = plan.isPlaying
+        // An edited program may have dropped the note-offs of sounding notes: release them
+        // and re-chase whatever is still held in the new program.
+        let programID = ObjectIdentifier(program)
+        var needsChase = false
+        if programID != lastProgram {
+            if lastProgram != nil {
+                releaseSequencedVoices(params: params)
+                needsChase = true
+            }
+            lastProgram = programID
+        }
 
         var cursor = 0
         for chunk in PlaybackChunks(plan: plan, blockStart: blockStart, frameCount: frameCount) {
             renderVoices(out + cursor, count: chunk.frameOffset - cursor, params: params)
             cursor = chunk.frameOffset
             if chunk.startsAtLoop { releaseSequencedVoices(params: params) }
-            if chunk.startsAtLoop || chunk.startsPlayback { chaseNotes(program: program, at: chunk.timelineStart) }
+            if chunk.startsAtLoop || chunk.startsPlayback || needsChase {
+                chaseNotes(program: program, at: chunk.timelineStart)
+                needsChase = false
+            }
 
             let chunkEnd = chunk.timelineStart + Int64(chunk.frameCount)
             var index = program.firstEventIndex(atOrAfter: chunk.timelineStart)

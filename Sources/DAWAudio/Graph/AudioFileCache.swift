@@ -37,7 +37,13 @@ final class AudioFileCache {
         return buffer
     }
 
-    func removeAll() { entries.removeAll() }
+    /// Drops decoded files that are no longer referenced.
+    func prune(keeping urls: Set<URL>) {
+        let keep = Set(urls.map { $0.standardizedFileURL.path })
+        entries = entries.filter { keep.contains($0.key) }
+    }
+
+    var cachedFileCount: Int { entries.count }
 
     private func load(_ url: URL) throws -> AVAudioPCMBuffer {
         let name = url.lastPathComponent

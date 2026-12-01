@@ -26,9 +26,12 @@ public final class LiveAudioEngine: AudioEngineControlling {
     // Recording
     private var isRecording = false
     private var recordStartTick: Tick = 0
+    /// Transport plan in force when recording began; input timestamps are mapped with it.
+    private var recordPlan: TransportPlan?
     private var audioTakes: [AudioTake] = []
     private var midiTakes: [UUID: MIDITake] = [:]
     private var inputTapInstalled = false
+    private var isInputEnabled = false
     private var pendingRecordedRegions: [UUID: Region] = [:]
 
     /// Most recent non-fatal problem (unreadable file, engine start failure, ...).
@@ -78,6 +81,8 @@ public final class LiveAudioEngine: AudioEngineControlling {
         graph.loadErrors.forEach(report)
         guard wasPlaying else { return }
         if update.timingChanged {
+            // The take's timeline mapping is no longer valid: close it before re-anchoring.
+            if isRecording { pendingRecordedRegions.merge(finishRecording()) { $1 } }
             restartTransport(at: tick)
         } else if !update.rescheduledTracks.isEmpty {
             let restartAt = engineTimeNow() + leadFrames
@@ -101,6 +106,8 @@ public final class LiveAudioEngine: AudioEngineControlling {
 
     public func seek(to tick: Tick) {
         let target = max(0, tick)
+        // Jumping while recording ends the take at the jump (it keeps its original position).
+        if isRecording { pendingRecordedRegions.merge(finishRecording()) { $1 } }
         if isPlaying { restartTransport(at: target) } else { parkedPosition = target }
     }
 
@@ -132,6 +139,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         let start = isPlaying ? currentTick : parkedPosition
         recordStartTick = start
         restartTransport(at: start)
+        recordPlan = graph.transport.value
     }
 
     public func stopRecording() -> [UUID: Region] {
@@ -234,6 +242,8 @@ public final class LiveAudioEngine: AudioEngineControlling {
     private func handleConfigurationChange() {
         let wasPlaying = isPlaying
         let tick = currentTick
+        // Device changes reset the engine's sample clock; close any take while its mapping is valid.
+        if isRecording { pendingRecordedRegions.merge(finishRecording()) { $1 } }
         startEngineIfNeeded()
         if wasPlaying { restartTransport(at: tick) }
     }
@@ -271,7 +281,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         default:
             break
         }
-        if !inputTapInstalled { enableInput() }
+        if !isInputEnabled { enableInput() }
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else {
@@ -301,6 +311,7 @@ public final class LiveAudioEngine: AudioEngineControlling {
         let tick = currentTick
         engine.stop()
         _ = engine.inputNode
+        isInputEnabled = true
         startEngineIfNeeded()
         if wasPlaying { restartTransport(at: tick) }
     }
@@ -324,7 +335,8 @@ public final class LiveAudioEngine: AudioEngineControlling {
     /// Ends capture and builds regions. Leaves the transport running.
     private func finishRecording() -> [UUID: Region] {
         let stopTick = currentTick
-        let plan = graph.transport.value
+        let plan = recordPlan ?? graph.transport.value
+        recordPlan = nil
         isRecording = false
         if inputTapInstalled {
             engine.inputNode.removeTap(onBus: 0)
@@ -338,17 +350,17 @@ public final class LiveAudioEngine: AudioEngineControlling {
         let latency = audioTakes.isEmpty ? 0 : engine.inputNode.presentationLatency + engine.outputNode.presentationLatency
         let stamp = graph.clock.latestStamp()
         for take in audioTakes {
-            take.finish()
-            if take.writeFailures.load() > 0 { report(.renderFailed("Some recorded audio could not be written")) }
+            let captured = take.finish()
+            if captured.failures > 0 { report(.renderFailed("Some recorded audio could not be written")) }
             var inputStart = recordStart
-            let host = UInt64(bitPattern: take.firstHostTime.load())
+            let host = captured.firstHostTime
             if host != 0, let stamp {
                 let engineTime = RecordingMath.engineTime(ofHostTime: host, stamp: stamp, sampleRate: tempo.sampleRate)
                 inputStart = plan.startPosition + (engineTime - plan.anchor)
             }
             inputStart -= Int64((latency * tempo.sampleRate).rounded())
             let name = graph.project.tracks.first { $0.id == take.trackID }?.name ?? "Take"
-            if let region = RecordingMath.audioRegion(name: name, storedName: take.storedName, frames: take.framesWritten.load(),
+            if let region = RecordingMath.audioRegion(name: name, storedName: take.storedName, frames: captured.frames,
                                                       fileSampleRate: take.sampleRate, inputStart: inputStart,
                                                       recordStart: recordStart, tempo: tempo) {
                 regions[take.trackID] = region

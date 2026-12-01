@@ -112,9 +112,22 @@ final class EngineGraph {
                 if refreshContent(of: strip) { update.rescheduledTracks.insert(track.id) }
             }
         }
+        pruneFileCache()
         let master = newProject.masterVolume.isFinite ? min(max(newProject.masterVolume, 0), 2) : 1
         masterMixer.outputVolume = Float(master)
         return update
+    }
+
+    private func pruneFileCache() {
+        var referenced = Set<URL>()
+        for track in project.tracks {
+            for region in track.regions {
+                if case let .audio(file, _) = region.content {
+                    referenced.insert(AudioFileCache.resolve(file: file, bundleURL: bundleURL))
+                }
+            }
+        }
+        fileCache.prune(keeping: referenced)
     }
 
     /// Rebuilds a strip's playable content. Returns true for audio tracks (players need rescheduling).

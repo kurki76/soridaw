@@ -2,45 +2,63 @@ import AVFoundation
 import DAWCore
 
 /// Writes the input device to a WAV file from a tap (a background thread, not the render thread).
+///
+/// The tap thread and the main thread share the file, so access is serialised with an
+/// unfair lock (acceptable here: taps do not run on the real-time render thread).
 final class AudioTake: @unchecked Sendable {
     let trackID: UUID
     let url: URL
     /// Name stored in the region: relative to `<bundle>/audio/`, or absolute when there is no bundle.
     let storedName: String
     let sampleRate: Double
+    private let lock: UnsafeMutablePointer<os_unfair_lock>
     private var file: AVAudioFile?
-    let framesWritten = AtomicInt64(0)
-    /// Host time of the first captured sample (0 = none yet).
-    let firstHostTime = AtomicInt64(0)
-    let writeFailures = AtomicInt64(0)
+    private var frames: Int64 = 0
+    private var firstHost: UInt64 = 0
+    private var failures = 0
 
     init(trackID: UUID, url: URL, storedName: String, format: AVAudioFormat) throws {
         self.trackID = trackID
         self.url = url
         self.storedName = storedName
         sampleRate = format.sampleRate
+        lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+        lock.initialize(to: os_unfair_lock())
         file = try AVAudioFile(forWriting: url,
                                settings: OfflineRenderer.wavSettings(sampleRate: format.sampleRate,
                                                                      channels: Int(format.channelCount)),
                                commonFormat: .pcmFormatFloat32, interleaved: false)
     }
 
+    deinit { lock.deallocate() }
+
+    private func locked<T>(_ body: () -> T) -> T {
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
+        return body()
+    }
+
     /// Tap thread.
     func append(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime) {
-        guard let file else { return }
-        if framesWritten.load() == 0, time.isHostTimeValid {
-            firstHostTime.compareExchange(expected: 0, desired: Int64(bitPattern: time.hostTime))
-        }
-        do {
-            try file.write(from: buffer)
-            framesWritten.store(framesWritten.load() + Int64(buffer.frameLength))
-        } catch {
-            writeFailures.store(writeFailures.load() + 1)
+        locked {
+            guard let file else { return }
+            if frames == 0, firstHost == 0, time.isHostTimeValid { firstHost = time.hostTime }
+            do {
+                try file.write(from: buffer)
+                frames += Int64(buffer.frameLength)
+            } catch {
+                failures += 1
+            }
         }
     }
 
-    /// Closes the file (after the tap is removed).
-    func finish() { file = nil }
+    /// Closes the file; later tap callbacks are ignored. Returns what was captured.
+    func finish() -> (frames: Int64, firstHostTime: UInt64, failures: Int) {
+        locked {
+            file = nil
+            return (frames, firstHost, failures)
+        }
+    }
 }
 
 /// Collects live notes for a record-armed instrument track.

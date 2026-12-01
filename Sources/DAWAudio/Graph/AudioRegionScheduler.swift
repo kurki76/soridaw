@@ -22,18 +22,28 @@ struct ClipSegment: Equatable {
 /// Pass 0 runs from the start position to the cycle end (or forever). Pass k >= 1 replays
 /// the cycle range. Segments come out in chronological order, which `AVAudioPlayerNode` requires.
 struct SegmentPlanner {
+    /// Longest segment emitted, so scheduling work and copies stay bounded by the horizon.
+    static let defaultMaximumSegmentFrames: Int64 = 48_000
+    /// Upper bound on segments per call (protects against pathologically short cycles).
+    static let maximumSegmentsPerCall = 512
+
     let clips: [ScheduledClip]
     let plan: TransportPlan
     /// Elapsed time corresponding to player time 0; earlier material is skipped.
     let startElapsed: Int64
+    let maximumSegmentFrames: Int64
     private(set) var pass = 0
     private(set) var clipIndex = 0
     private(set) var isFinished = false
+    /// Timeline position to resume from inside the current clip after a split.
+    private var resumeTimeline: Int64?
 
-    init(clips: [ScheduledClip], plan: TransportPlan, startElapsed: Int64) {
+    init(clips: [ScheduledClip], plan: TransportPlan, startElapsed: Int64,
+         maximumSegmentFrames: Int64 = SegmentPlanner.defaultMaximumSegmentFrames) {
         self.clips = clips
         self.plan = plan
         self.startElapsed = startElapsed
+        self.maximumSegmentFrames = max(1, maximumSegmentFrames)
     }
 
     private func passRange(_ pass: Int) -> (start: Int64, end: Int64, base: Int64) {
@@ -47,23 +57,25 @@ struct SegmentPlanner {
     /// Returns segments whose start lies before `horizon` (elapsed samples).
     mutating func segments(before horizon: Int64) -> [ClipSegment] {
         var result: [ClipSegment] = []
-        while !isFinished {
+        while !isFinished, result.count < Self.maximumSegmentsPerCall {
             let range = passRange(pass)
             if range.base >= horizon { break }
             if clipIndex >= clips.count {
                 advancePass()
                 continue
             }
-            let clip = clips[clipIndex]
-            let segmentStart = max(clip.timelineStart, range.start)
-            let segmentEnd = min(clip.timelineEnd, range.end)
+            let index = clipIndex
+            let clip = clips[index]
+            let segmentStart = max(clip.timelineStart, range.start, resumeTimeline ?? .min)
+            let clipEnd = min(clip.timelineEnd, range.end)
+            let segmentEnd = min(clipEnd, segmentStart + maximumSegmentFrames)
             if segmentEnd <= segmentStart {
-                clipIndex += 1
+                nextClip()
                 continue
             }
             var elapsedStart = range.base + (segmentStart - range.start)
             if elapsedStart >= horizon { break }
-            clipIndex += 1
+            if segmentEnd < clipEnd { resumeTimeline = segmentEnd } else { nextClip() }
             var frame = clip.fileOffset + (segmentStart - clip.timelineStart)
             var count = segmentEnd - segmentStart
             if elapsedStart < startElapsed {
@@ -72,14 +84,19 @@ struct SegmentPlanner {
             }
             count = min(count, Int64(clip.buffer.frameLength) - frame)
             guard count > 0, frame >= 0 else { continue }
-            result.append(ClipSegment(clipIndex: clipIndex - 1, elapsedStart: elapsedStart,
-                                      bufferFrame: frame, frameCount: count))
+            result.append(ClipSegment(clipIndex: index, elapsedStart: elapsedStart, bufferFrame: frame, frameCount: count))
         }
         return result
     }
 
+    private mutating func nextClip() {
+        clipIndex += 1
+        resumeTimeline = nil
+    }
+
     private mutating func advancePass() {
         clipIndex = 0
+        resumeTimeline = nil
         if plan.isCycleActive { pass += 1 } else { isFinished = true }
     }
 
@@ -132,6 +149,7 @@ final class AudioRegionScheduler {
         playerStartElapsed = playTime - plan.anchor
         planner = SegmentPlanner(clips: clips, plan: plan, startElapsed: playerStartElapsed)
         refill(horizon: horizon)
+        guard player.engine?.isRunning == true else { return }
         player.play(at: AVAudioTime(sampleTime: AVAudioFramePosition(playTime), atRate: player.outputFormat(forBus: 0).sampleRate))
     }
 
