@@ -26,7 +26,7 @@ struct SoriDAWApp: App {
             RootView(store: store, engine: engine) {
                 DockView(store: store, engine: engine)
             } inspector: {
-                InspectorView(store: store)
+                InspectorView(store: store, engine: engine)
             }
             .task { startMIDI() }
         }
