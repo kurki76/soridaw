@@ -46,7 +46,7 @@ public struct DockView: View {
     public var body: some View {
         VStack(spacing: 0) {
             tabBar
-            Rectangle().fill(EditorStyle.divider).frame(height: 1)
+                .soriHairline(.bottom)
             switch tab.wrappedValue {
             case .pianoRoll:
                 if let id = pianoRollRegionID {
@@ -60,7 +60,7 @@ public struct DockView: View {
                 MixerView(store: store, engine: engine)
             }
         }
-        .background(EditorStyle.background)
+        .background(SoriColor.background)
         .onReceive(NotificationCenter.default.publisher(for: Self.openPianoRoll)) { note in
             guard let id = note.object as? UUID, store.region(id: id) != nil else { return }
             pinnedRegionID = id
@@ -77,12 +77,12 @@ public struct DockView: View {
                     tab.wrappedValue = item
                 } label: {
                     Label(item.title, systemImage: item.symbolName)
-                        .font(EditorStyle.smallFont.weight(isActive ? .semibold : .regular))
-                        .foregroundStyle(isActive ? EditorStyle.text : EditorStyle.secondaryText)
+                        .font(SoriFont.body.weight(isActive ? .semibold : .regular))
+                        .foregroundStyle(isActive ? SoriColor.text : SoriColor.secondaryText)
                         .padding(.horizontal, 10)
-                        .frame(height: 26)
+                        .frame(height: SoriLayout.dockTabBarHeight)
                         .overlay(alignment: .bottom) {
-                            Rectangle().fill(isActive ? EditorStyle.accent : .clear).frame(height: 2)
+                            Rectangle().fill(isActive ? SoriColor.accent : .clear).frame(height: 2)
                         }
                         .contentShape(Rectangle())
                 }
@@ -92,8 +92,8 @@ public struct DockView: View {
             }
             Spacer()
         }
-        .padding(.horizontal, EditorStyle.spacing)
-        .background(EditorStyle.panel)
+        .padding(.horizontal, SoriSpacing.m)
+        .background(SoriColor.panel)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("도크 탭")
     }

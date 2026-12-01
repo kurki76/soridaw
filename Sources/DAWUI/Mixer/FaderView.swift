@@ -10,6 +10,7 @@ struct FaderView: View {
 
     /// Live position while dragging; resets automatically if the gesture is cancelled.
     @GestureState private var dragPosition: Double?
+    @Environment(\.colorScheme) private var scheme
 
     private static let thumbHeight: CGFloat = 22
     private static let scaleWidth: CGFloat = 22
@@ -63,16 +64,17 @@ struct FaderView: View {
     }
 
     private func scale(height: CGFloat, travel: CGFloat) -> some View {
-        Canvas { ctx, _ in
+        let palette = ThemePalette(scheme)
+        return Canvas { ctx, _ in
             for db in MixerMath.faderMarks {
                 let y = Self.thumbHeight / 2 + CGFloat(1 - MixerMath.faderPosition(forDB: db)) * travel
                 var tick = Path()
                 tick.move(to: CGPoint(x: Self.scaleWidth - 4, y: y))
                 tick.addLine(to: CGPoint(x: Self.scaleWidth, y: y))
-                ctx.stroke(tick, with: .color(EditorStyle.secondaryText), lineWidth: 1)
+                ctx.stroke(tick, with: .color(palette.secondaryText), lineWidth: 1)
                 let text = db > 0 ? "+\(Int(db))" : "\(Int(db))"
                 ctx.draw(Text(text).font(.system(size: 8).monospacedDigit())
-                    .foregroundColor(db == 0 ? EditorStyle.text : EditorStyle.secondaryText),
+                    .foregroundColor(db == 0 ? palette.text : palette.secondaryText),
                          at: CGPoint(x: Self.scaleWidth - 6, y: y), anchor: .trailing)
             }
         }
@@ -82,16 +84,16 @@ struct FaderView: View {
 
     private func track(height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 1.5)
-            .fill(Color.black.opacity(0.45))
+            .fill(ThemePalette(scheme).well)
             .frame(width: 3, height: max(0, height - Self.thumbHeight))
             .offset(x: Self.scaleWidth + 2 + 12, y: Self.thumbHeight / 2)
     }
 
     private var thumb: some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(Color(hex: 0x3A3F49))
-            .overlay(Rectangle().fill(EditorStyle.text).frame(height: 1.5))
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(dragPosition == nil ? EditorStyle.divider : EditorStyle.accent))
+        RoundedRectangle(cornerRadius: SoriRadius.small)
+            .fill(ThemePalette(scheme).faderThumb)
+            .overlay(Rectangle().fill(SoriColor.text).frame(height: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: SoriRadius.small).stroke(dragPosition == nil ? SoriColor.divider : SoriColor.accent))
             .frame(width: 26, height: Self.thumbHeight)
     }
 }
@@ -103,6 +105,7 @@ struct PanControl: View {
     let onCommit: (Double) -> Void
 
     @GestureState private var dragValue: Double?
+    @Environment(\.colorScheme) private var scheme
 
     private static let width: CGFloat = 64
     private var value: Double { dragValue ?? pan }
@@ -113,22 +116,23 @@ struct PanControl: View {
 
     var body: some View {
         VStack(spacing: 2) {
+            let palette = ThemePalette(scheme)
             Canvas { ctx, size in
                 let mid = size.width / 2
                 ctx.fill(Path(roundedRect: CGRect(x: 0, y: size.height / 2 - 2, width: size.width, height: 4),
-                              cornerRadius: 2), with: .color(Color.black.opacity(0.45)))
+                              cornerRadius: 2), with: .color(palette.well))
                 let x = mid + CGFloat(value) * (mid - 3)
                 let fill = CGRect(x: min(mid, x), y: size.height / 2 - 2, width: abs(x - mid), height: 4)
-                ctx.fill(Path(fill), with: .color(EditorStyle.accent))
+                ctx.fill(Path(fill), with: .color(palette.accent))
                 ctx.fill(Path(CGRect(x: mid - 0.5, y: 1, width: 1, height: size.height - 2)),
-                         with: .color(EditorStyle.secondaryText))
+                         with: .color(palette.secondaryText))
                 ctx.fill(Path(ellipseIn: CGRect(x: x - 4, y: size.height / 2 - 4, width: 8, height: 8)),
-                         with: .color(EditorStyle.text))
+                         with: .color(palette.text))
             }
             .frame(width: Self.width, height: 12)
             Text(MixerMath.formatPan(value))
-                .font(EditorStyle.numberFont)
-                .foregroundStyle(EditorStyle.secondaryText)
+                .font(SoriFont.captionNumber)
+                .foregroundStyle(SoriColor.secondaryText)
         }
         .contentShape(Rectangle())
         .gesture(

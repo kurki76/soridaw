@@ -12,6 +12,8 @@ struct VelocityLaneView: View {
     @Binding var preview: [MIDINote]?
     let onCommit: ([MIDINote]) -> Void
 
+    @Environment(\.colorScheme) private var scheme
+
     private static let hitSlop: CGFloat = 5
     private static let topPadding: CGFloat = 6
 
@@ -54,21 +56,22 @@ struct VelocityLaneView: View {
     }
 
     private func draw(_ ctx: GraphicsContext, visible: CGRect) {
-        ctx.fill(Path(visible), with: .color(EditorStyle.panel))
+        let palette = ThemePalette(scheme)
+        ctx.fill(Path(visible), with: .color(palette.panel))
         let usable = visible.height - Self.topPadding
         for fraction in [0.25, 0.5, 0.75] {
             let y = Self.topPadding + usable * (1 - fraction)
             var line = Path()
             line.move(to: CGPoint(x: visible.minX, y: y))
             line.addLine(to: CGPoint(x: visible.maxX, y: y))
-            ctx.stroke(line, with: .color(EditorStyle.divider.opacity(0.6)), lineWidth: 1)
+            ctx.stroke(line, with: .color(palette.divider.opacity(0.6)), lineWidth: 1)
         }
         for note in preview ?? notes {
             let x = layout.x(note.start)
             guard x >= visible.minX - 4, x <= visible.maxX + 4 else { continue }
             let h = usable * CGFloat(note.velocity) / 127
             let isSelected = selection.contains(note.id)
-            let stemColor = isSelected ? EditorStyle.accent : color
+            let stemColor = isSelected ? palette.accent : color
             ctx.fill(Path(CGRect(x: x, y: visible.height - h, width: 2, height: h)), with: .color(stemColor))
             ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: visible.height - h - 3, width: 7, height: 7)),
                      with: .color(stemColor))
@@ -76,6 +79,6 @@ struct VelocityLaneView: View {
         var top = Path()
         top.move(to: CGPoint(x: visible.minX, y: 0.5))
         top.addLine(to: CGPoint(x: visible.maxX, y: 0.5))
-        ctx.stroke(top, with: .color(EditorStyle.divider), lineWidth: 1)
+        ctx.stroke(top, with: .color(palette.divider), lineWidth: 1)
     }
 }

@@ -7,17 +7,17 @@ struct InspectorSection<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: EditorStyle.spacing) {
+        VStack(alignment: .leading, spacing: SoriSpacing.m) {
             Text(title)
-                .font(EditorStyle.captionFont.weight(.semibold))
-                .foregroundStyle(EditorStyle.secondaryText)
+                .font(SoriFont.caption.weight(.semibold))
+                .foregroundStyle(SoriColor.secondaryText)
                 .textCase(.uppercase)
                 .accessibilityAddTraits(.isHeader)
             content
         }
-        .padding(EditorStyle.spacing + 2)
+        .padding(SoriSpacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(EditorStyle.divider).frame(height: 1) }
+        .soriHairline(.bottom)
     }
 }
 
@@ -35,11 +35,11 @@ struct ParameterSlider: View {
         let shown = draft ?? normalized
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(label).font(EditorStyle.smallFont).foregroundStyle(EditorStyle.text)
+                Text(label).font(SoriFont.body).foregroundStyle(SoriColor.text)
                 Spacer()
                 Text(format(shown))
-                    .font(EditorStyle.numberFont)
-                    .foregroundStyle(draft == nil ? EditorStyle.secondaryText : EditorStyle.accent)
+                    .font(SoriFont.captionNumber)
+                    .foregroundStyle(draft == nil ? SoriColor.secondaryText : SoriColor.accent)
             }
             Slider(value: Binding(get: { draft ?? normalized }, set: { draft = $0 }), in: 0...1) { editing in
                 guard !editing, let value = draft else { return }
@@ -47,7 +47,7 @@ struct ParameterSlider: View {
                 draft = nil
             }
             .controlSize(.small)
-            .tint(EditorStyle.accent)
+            .tint(SoriColor.accent)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
@@ -72,12 +72,12 @@ struct CommitTextField: View {
     var body: some View {
         HStack {
             Text(label)
-                .font(EditorStyle.smallFont)
-                .foregroundStyle(EditorStyle.secondaryText)
+                .font(SoriFont.body)
+                .foregroundStyle(SoriColor.secondaryText)
                 .frame(width: 44, alignment: .leading)
             TextField(label, text: $text)
                 .textFieldStyle(.roundedBorder)
-                .font(EditorStyle.smallFont.monospacedDigit())
+                .font(SoriFont.body.monospacedDigit())
                 .labelsHidden()
                 .focused($isFocused)
                 .onSubmit(commit)

@@ -11,6 +11,7 @@ struct PianoKeyboardView: View {
     let onNoteOff: (Int) -> Void
 
     @State private var pressed: Int?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Canvas { ctx, size in
@@ -47,6 +48,7 @@ struct PianoKeyboardView: View {
     }
 
     private func draw(_ ctx: GraphicsContext, visible: CGRect) {
+        let palette = ThemePalette(scheme)
         let width = PianoRollLayout.keyboardWidth
         for pitch in layout.pitches(inY: visible.minY, visible.maxY) {
             let isBlack = PianoRollLayout.isBlackKey(pitch)
@@ -54,26 +56,26 @@ struct PianoKeyboardView: View {
             let keyWidth = isBlack ? width * 0.62 : width
             let rect = CGRect(x: 0, y: y, width: keyWidth, height: layout.keyHeight)
             let fill: Color
-            if pitch == pressed { fill = EditorStyle.accent }
-            else { fill = isBlack ? Color(hex: 0x2B2F37) : Color(hex: 0xC9CDD4) }
+            if pitch == pressed { fill = palette.accent }
+            else { fill = isBlack ? palette.blackKey : palette.whiteKey }
             if isBlack {
                 ctx.fill(Path(CGRect(x: 0, y: y, width: width, height: layout.keyHeight)),
-                         with: .color(Color(hex: 0xC9CDD4)))
+                         with: .color(palette.whiteKey))
             }
             ctx.fill(Path(rect.insetBy(dx: 0, dy: 0.5)), with: .color(fill))
             if highlighted.contains(pitch) {
                 let marker = CGRect(x: width - 4, y: y + 1, width: 3, height: layout.keyHeight - 2)
-                ctx.fill(Path(marker), with: .color(EditorStyle.accent))
+                ctx.fill(Path(marker), with: .color(palette.accent))
             }
             if pitch % 12 == 0, layout.keyHeight >= 10 {
                 let label = Text(PianoRollLayout.noteName(pitch))
-                    .font(.system(size: 9, weight: .medium)).foregroundColor(Color(hex: 0x14161A))
+                    .font(.system(size: 9, weight: .medium)).foregroundColor(palette.keyLabel)
                 ctx.draw(label, at: CGPoint(x: width - 6, y: y + layout.keyHeight / 2), anchor: .trailing)
             }
         }
         var edge = Path()
         edge.move(to: CGPoint(x: width - 0.5, y: visible.minY))
         edge.addLine(to: CGPoint(x: width - 0.5, y: visible.maxY))
-        ctx.stroke(edge, with: .color(EditorStyle.divider), lineWidth: 1)
+        ctx.stroke(edge, with: .color(palette.divider), lineWidth: 1)
     }
 }

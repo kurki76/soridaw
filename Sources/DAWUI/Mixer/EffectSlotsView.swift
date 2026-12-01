@@ -9,6 +9,7 @@ struct EffectSlotsView: View {
     let onFocus: (UUID) -> Void
 
     private var focus: EditorFocus { EditorFocus.shared }
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 2) {
@@ -28,23 +29,23 @@ struct EffectSlotsView: View {
             } label: {
                 Image(systemName: "power")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(slot.isBypassed ? EditorStyle.secondaryText : EditorStyle.positive)
+                    .foregroundStyle(slot.isBypassed ? SoriColor.secondaryText : SoriColor.positive)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(slot.kind.displayName) \(slot.isBypassed ? "켜기" : "우회")")
 
             Text(slot.kind.displayName)
-                .font(EditorStyle.captionFont)
+                .font(SoriFont.caption)
                 .strikethrough(slot.isBypassed)
-                .foregroundStyle(slot.isBypassed ? EditorStyle.secondaryText : EditorStyle.text)
+                .foregroundStyle(slot.isBypassed ? SoriColor.secondaryText : SoriColor.text)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 4)
         .frame(height: 18)
-        .background(isFocused ? EditorStyle.accent.opacity(0.18) : Color.black.opacity(0.25),
-                    in: RoundedRectangle(cornerRadius: 3))
-        .overlay(RoundedRectangle(cornerRadius: 3).stroke(isFocused ? EditorStyle.accent : .clear))
+        .background(isFocused ? SoriColor.accent.opacity(0.18) : ThemePalette(scheme).well,
+                    in: RoundedRectangle(cornerRadius: SoriRadius.small))
+        .overlay(RoundedRectangle(cornerRadius: SoriRadius.small).stroke(isFocused ? SoriColor.accent : .clear))
         .contentShape(Rectangle())
         .onTapGesture { onFocus(slot.id) }
         .contextMenu { slotMenu(slot, index: index) }
@@ -101,7 +102,7 @@ struct EffectSlotsView: View {
             }
         } label: {
             Label("이펙트", systemImage: "plus")
-                .font(EditorStyle.captionFont)
+                .font(SoriFont.caption)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
