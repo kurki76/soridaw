@@ -1,0 +1,144 @@
+import AppKit
+import DAWCore
+import SwiftUI
+
+/// Arrange area: toolbar + ruler on top, track headers on the left, the region timeline on the right.
+/// Scrolling is virtual (offsets in `ArrangeViewState`) so only on-screen tracks and regions are built or drawn.
+public struct ArrangeView: View {
+    let store: ProjectStore
+    let engine: any AudioEngineControlling
+    let ui: ArrangeViewState
+    let onOpenRegion: (UUID) -> Void
+    let onSplit: () -> Void
+
+    @State private var interaction = TimelineInteraction()
+
+    public init(store: ProjectStore, engine: any AudioEngineControlling, ui: ArrangeViewState,
+                onOpenRegion: @escaping (UUID) -> Void = { _ in }, onSplit: @escaping () -> Void = {}) {
+        self.store = store; self.engine = engine; self.ui = ui
+        self.onOpenRegion = onOpenRegion; self.onSplit = onSplit
+    }
+
+    private var headerWidth: CGFloat { SoriLayout.trackHeaderWidth }
+
+    public var body: some View {
+        let contentWidth = ui.contentWidth(for: store.project)
+        let contentHeight = ui.contentHeight(trackCount: store.project.tracks.count)
+
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ArrangeToolbar(store: store, ui: ui)
+                    .frame(width: headerWidth)
+                    .soriHairline(.trailing)
+                RulerView(store: store, engine: engine, ui: ui)
+            }
+            .frame(height: SoriLayout.rulerHeight)
+            .background(SoriColor.panel)
+            .soriHairline(.bottom)
+
+            HStack(spacing: 0) {
+                TrackHeaderColumn(store: store, engine: engine, ui: ui)
+                    .frame(width: headerWidth)
+                    .soriHairline(.trailing)
+                timeline
+                ScrollerBar(axis: .vertical, contentLength: contentHeight, viewportLength: ui.viewportSize.height,
+                            offset: ui.scrollY) { ui.scrollY = $0 }
+            }
+
+            HStack(spacing: 0) {
+                Color.clear.frame(width: headerWidth)
+                ScrollerBar(axis: .horizontal, contentLength: contentWidth, viewportLength: ui.viewportSize.width,
+                            offset: ui.scrollX) { ui.scrollX = $0 }
+                Color.clear.frame(width: SoriLayout.scrollerThickness)
+            }
+            .background(SoriColor.panel)
+        }
+        .background(EventMonitorView(onScroll: handleScroll, onMagnify: handleMagnify))
+        .onChange(of: contentWidth) { _, _ in clamp() }
+        .onChange(of: contentHeight) { _, _ in clamp() }
+        .onAppear { interaction.onOpenRegion = onOpenRegion }
+    }
+
+    private var timeline: some View {
+        GeometryReader { geo in
+            ZStack {
+                TimelineCanvasView(store: store, ui: ui, interaction: interaction, onSplit: onSplit)
+                PlayheadOverlay(engine: engine, ui: ui)
+                if store.project.tracks.isEmpty { emptyState }
+            }
+            .onAppear { ui.viewportSize = geo.size; clamp() }
+            .onChange(of: geo.size) { _, size in ui.viewportSize = size; clamp() }
+        }
+        .clipped()
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: SoriSpacing.m) {
+            Text("트랙이 없습니다").font(SoriFont.title).foregroundStyle(SoriColor.text)
+            HStack(spacing: SoriSpacing.m) {
+                Button("오디오 트랙 추가") { store.addTrack(kind: .audio) }
+                Button("악기 트랙 추가") { store.addTrack(kind: .instrument) }
+            }
+        }
+    }
+
+    // MARK: Scroll & zoom
+
+    private func clamp() {
+        ui.clampScroll(contentWidth: ui.contentWidth(for: store.project),
+                       contentHeight: ui.contentHeight(trackCount: store.project.tracks.count))
+    }
+
+    /// Point → timeline-viewport coordinates.
+    private func timelinePoint(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: p.x - headerWidth, y: p.y - SoriLayout.rulerHeight)
+    }
+
+    private func handleScroll(_ event: NSEvent, _ p: CGPoint) -> Bool {
+        let precise = event.hasPreciseScrollingDeltas
+        let dx = event.scrollingDeltaX * (precise ? 1 : 10)
+        let dy = event.scrollingDeltaY * (precise ? 1 : 10)
+        let local = timelinePoint(p)
+        let flags = event.modifierFlags
+        if flags.contains(.command) {
+            ui.zoomHorizontally(by: exp(Double(dy) * 0.01), anchorX: max(0, local.x))
+        } else if flags.contains(.option) {
+            ui.zoomVertically(by: exp(Double(dy) * 0.01), anchorY: max(0, local.y))
+        } else if flags.contains(.shift), dx == 0 {
+            ui.scrollX -= dy
+        } else {
+            ui.scrollX -= dx
+            ui.scrollY -= dy
+        }
+        clamp()
+        return true
+    }
+
+    private func handleMagnify(_ event: NSEvent, _ p: CGPoint) -> Bool {
+        ui.zoomHorizontally(by: 1 + Double(event.magnification), anchorX: max(0, timelinePoint(p).x))
+        clamp()
+        return true
+    }
+}
+
+/// Track headers for the visible rows only, offset to match the timeline's vertical scroll.
+struct TrackHeaderColumn: View {
+    let store: ProjectStore
+    let engine: any AudioEngineControlling
+    let ui: ArrangeViewState
+
+    var body: some View {
+        let tracks = store.project.tracks
+        let lanes = LaneLayout(trackHeight: ui.trackHeight, trackCount: tracks.count)
+        let rows = lanes.visibleTracks(top: ui.scrollY, height: max(ui.viewportSize.height, 1) + ui.trackHeight)
+
+        ZStack(alignment: .topLeading) {
+            SoriColor.background
+            ForEach(rows.map { (index: $0, track: tracks[$0]) }, id: \.track.id) { row in
+                TrackHeaderRow(store: store, engine: engine, track: row.track, index: row.index, height: ui.trackHeight)
+                    .offset(y: lanes.y(ofTrack: row.index) - ui.scrollY)
+            }
+        }
+        .clipped()
+    }
+}
