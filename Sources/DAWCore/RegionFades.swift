@@ -10,10 +10,10 @@ enum RegionEdge {
 
 extension Region {
     /// True for audio content (fades only apply to audio regions).
-    var isAudio: Bool {
-        if case .audio = content { return true }
-        return false
-    }
+    var isAudio: Bool { content.isAudio }
+
+    /// Length in seconds on the project's tempo map.
+    func durationSeconds(in project: Project) -> Double { project.seconds(from: start, to: end) }
 
     /// Fades made valid for `duration` seconds: negative or non-finite values become 0 and, when
     /// the sum is too long, proportionally scaled so they fit exactly.
@@ -36,7 +36,7 @@ extension Region {
             r.fadeInSeconds = 0; r.fadeOutSeconds = 0
             return r
         }
-        let duration = project.seconds(at: length)
+        let duration = durationSeconds(in: project)
         var (fi, fo) = Self.normalizedFades(fadeIn: fadeInSeconds, fadeOut: fadeOutSeconds, duration: .infinity)
         if fi + fo > duration {
             switch moved {

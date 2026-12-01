@@ -33,7 +33,7 @@ extension ProjectStore {
     public func setRegionFades(id: UUID, fadeIn: Double, fadeOut: Double) {
         guard let r = region(id: id)?.region, r.isAudio else { return }
         let fades = Region.normalizedFades(fadeIn: fadeIn, fadeOut: fadeOut,
-                                           duration: project.seconds(at: r.length))
+                                           duration: r.durationSeconds(in: project))
         mutateRegion(id: id, actionName: "Region Fades") { r in
             r.fadeInSeconds = fades.fadeIn
             r.fadeOutSeconds = fades.fadeOut

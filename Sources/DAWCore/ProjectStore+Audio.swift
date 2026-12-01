@@ -29,9 +29,11 @@ extension ProjectStore {
             throw ProjectStoreError.invalidDuration(durationSeconds)
         }
         let fileName = try copyIntoAudioFolder(url)
+        let start = clampTimeline(tick)
+        let end = project.tick(at: project.seconds(at: start) + durationSeconds)
         let region = Region(name: url.deletingPathExtension().lastPathComponent,
-                            start: clampTimeline(tick),
-                            length: max(1, project.tick(at: durationSeconds)),
+                            start: start,
+                            length: min(max(1, end - start), maxTimelineTick),
                             content: .audio(file: fileName, offsetSeconds: 0))
         addRegion(region, toTrack: trackID)
         return region.id

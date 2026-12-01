@@ -1,5 +1,81 @@
 # core-model 상태
 
+## M3 (믹스·편곡 확장) — 완료
+브랜치 `zzigee/core-model` · `swift build` / 전체 `swift test` 통과 (DAWCoreTests 234개, 신규 78개). 계약 파일은 수정하지 않음.
+모든 편집은 실행 취소 1단계, 값이 그대로면 단계 없음(`onChange`도 없음).
+
+### 공개 API
+- 시간 (`MeterMap.swift`, `TimeGrid.swift`)
+  - `struct MeterMap(initial:changes:)` — `segments`, `signature(at:)`, `signature(ofBar:)`, `barIndex(at:)`(0부터),
+    `startTick(ofBar:)`, `bar(at:) -> Bar{index,startTick,signature,endTick}`, `bars(in: Range<Tick>) -> [Bar]`(눈금자용),
+    `position(at:) -> BarBeatTick`, `tick(at: BarBeatTick)`, `snapToBar(_:mode:)`, `snapToBeat(_:mode:)`, `snap(_:grid:mode:)`
+  - `Project.meterMap`, `timeSignature(at:)`, `seconds(from:to:)`, `snap(_:grid:mode:)`(마디 기준 격자)
+  - `Project.position(at:)`/`tick(at: BarBeatTick)`는 이제 `meterChanges`를 따른다. `ticksPerBar`/`ticksPerBeat`는 첫 박자표 기준 그대로.
+  - 마디 기준 격자: 격자선은 각 마디 시작부터 다시 센다(7/8에서 1/4 격자 = 0, 960, 1920, 2880, 다음 마디 3360). 4/4만 있으면 전역 `snap`과 같다.
+- 템포·박자 (`ProjectStore+Tempo.swift`)
+  - `setTempoChanges(_: [TempoChange])` "Tempo Changes", `addTempoChange(at:bpm:)`(같은 틱은 교체) "Add Tempo Change",
+    `removeTempoChange(at:)` "Delete Tempo Change", `moveTempoChange(at:to:bpm: Double? = nil)` "Move Tempo Change",
+    `ProjectStore.tempoRange` = 20...300. BPM 클램프, NaN 무시, 틱 0(또는 음수)의 변경은 `tempoBPM`이 된다, 같은 틱은 마지막이 이김.
+  - `setMeterChanges(_:)`, `addMeterChange(atBar:_:)`(0부터, 0 이하는 `timeSignature`), `removeMeterChange(atBar:)`. 잘못된 박자표 무시.
+  - **템포 규칙**: 템포 맵이 바뀌면(`setTempo` 포함) 오디오 리전은 **시작 틱을 유지**하고(마디 위치 고정, MIDI·마커와 함께 움직임)
+    길이(틱)와 컴프 세그먼트 경계를 다시 계산해 **초 길이를 유지**한다. MIDI 리전·오토메이션·마커는 틱 유지.
+    박자 변경은 아무것도 움직이지 않는다. 제스처 중 템포 드래그는 제스처 시작 상태에서 다시 계산해 반올림 누적이 없다.
+    (지시서의 "start/length 재계산" 중 시작은 일부러 고정 — 시작 초를 유지하면 MIDI 반주와 어긋나기 때문.)
+  - 리전 자르기 오프셋, 페이드 클램프, `setRegionFades`, 오디오 가져오기 길이가 이제 템포 맵(리전 위치의 초)을 쓴다.
+- 버스·센드·출력 (`ProjectStore+Buses.swift`)
+  - `bus(id:)`, `addBus(name: = "") -> UUID`(빈 이름 → "Bus N"), `removeBus(id:)`, `updateBus(id:actionName:_:)`(id 고정, 볼륨 0...2·팬 -1...1 클램프, 빈 이름 무시),
+    `renameBus(id:to:)`, `moveBus(id:to:)`
+  - 버스 이펙트: `addBusEffect(_: EffectSlot, toBus:at: Int? = nil)`, `removeBusEffect(busID:slotID:)`(그 슬롯 레인도 삭제),
+    `moveBusEffect(busID:slotID:to:)`, `updateBusEffect(busID:slotID:actionName:_:)`(id·종류 고정, 파라미터 0...1 클램프)
+  - `addSend(trackID:busID:level: = 0.5, preFader: = false) -> UUID?` — 없는 트랙/버스면 nil, 이미 그 버스로 가면 기존 id 반환.
+    `setSend(trackID:sendID:level: Double? = nil, preFader: Bool? = nil)`(레벨 0...2), `setSendBus(trackID:sendID:busID:)`,
+    `removeSend(trackID:sendID:)`(그 센드 레인도 삭제), `setTrackOutput(id:busID: UUID?)`(nil = 마스터, 없는 버스 거부)
+  - `removeBus`: 그 버스로 가는 센드와 그 센드의 오토메이션 레인 삭제, 그 버스로 출력하던 트랙은 마스터로. 순환은 구조상 불가(트랙→버스→마스터).
+- 오토메이션 (`ProjectStore+Automation.swift`, `+AutomationWrite.swift`)
+  - `enum AutomationOwner { track(UUID), bus(UUID), master }`
+  - `automationLanes(owner:)`, `automationLane(owner:laneID:)`, `canAutomate(_:owner:)`
+    (트랙: volume/pan/mute/자기 센드/자기 이펙트 슬롯, 버스: volume/pan/mute/자기 이펙트, 마스터: volume만)
+  - `addAutomationLane(owner:target:) -> UUID?`(같은 대상 레인이 있으면 그 id), `removeAutomationLane(owner:laneID:)`,
+    `setAutomationPoints(owner:laneID:_:)`(틱 클램프, 값 0...1, NaN 제거, 틱 순 안정 정렬 — 같은 틱 두 점 = 수직 점프),
+    `addAutomationPoint(owner:laneID:_:)`(같은 틱 교체), `removeAutomationPoints(owner:laneID:in: ClosedRange<Tick>)`,
+    `setAutomationLaneEnabled(owner:laneID:_:)`, `setAutomationMode(trackID:_:)`, `removeTrackEffect(trackID:slotID:)`(레인 정리 포함)
+  - 쓰기: `beginAutomationWrite(owner:laneID:mode: AutomationMode? = nil) -> Bool`, `writeAutomation(value:at:)`,
+    `endAutomationWrite(at: Tick? = nil)`, `cancelAutomationWrite()`, `isWritingAutomation`, `ProjectStore.automationTouchReturnTicks` = 240.
+    한 패스 = 실행 취소 1단계 "Write Automation"(내부적으로 제스처). 모드 기본값 = 트랙 모드가 latch면 latch, 아니면 touch.
+    쓴 첫~마지막 틱 사이의 원래 점을 대체, 같은 값 연속은 양 끝만 남김, 뒤로 가서 쓰면 그 지점부터 덮어씀.
+    touch: 놓으면 240틱 뒤 원래 곡선 값으로 돌아가는 점 추가(원래 점이 있을 때). latch: `endAutomationWrite(at: 정지 위치)`까지 마지막 값 유지.
+  - 리전 이동/복사/붙여넣기는 오토메이션을 건드리지 않는다(테스트로 확인).
+- 테이크·컴핑 (`ProjectStore+Takes.swift`)
+  - `Region.activeTakeID: UUID?`(세그먼트 1개가 리전 전체를 덮을 때), `Region.take(id:)`
+  - `addTake(regionID:_: Take, makeActive: = true) -> UUID?` — 종류가 다르거나 id 중복·리전 없음이면 nil. 테이크가 없던 리전은
+    현재 content를 먼저 "Take 1"로 만든다. 빈 이름 → "Take N".
+  - `setActiveTake(regionID:takeID:)` — 세그먼트 1개로 전체를 덮고 `content`를 그 테이크로(엔진/파형이 컴프를 몰라도 맞게 재생).
+  - `setCompSegments(regionID:_:)` — 없는 테이크·길이 0 제거, 리전 길이로 자르기, 배열 뒤쪽이 앞쪽을 덮어씀, 같은 테이크의 맞닿은 구간 병합, 정렬.
+  - `renameTake(regionID:takeID:to:)`, `removeTake(regionID:takeID:)`(세그먼트가 모두 사라지면 남은 마지막 테이크를 활성화)
+  - `flattenComp(regionID:) -> [UUID]` — MIDI: 각 세그먼트 안에서 시작하는 테이크 노트를 합쳐 한 리전(새 노트 id).
+    오디오: 세그먼트마다 리전 하나(빈 구간은 비움, 첫 조각이 원래 id, 오프셋 보정, 처음/끝 조각만 페이드 유지). 테이크·세그먼트 삭제.
+  - 리전 편집 공통: 크기 조정으로 길이가 바뀌어도 활성 테이크는 전체를 계속 덮고, 그 외 세그먼트는 길이로 잘린다.
+    자르기/겹침 정리는 테이크 내용(오디오 오프셋·MIDI 노트)과 세그먼트를 함께 자른다. 복제·붙여넣기는 테이크 id 유지, 노트 id만 새로.
+- MIDI 컨트롤러 (`ProjectStore+Controllers.swift`)
+  - `MIDIControlEvent.Kind.valueRange`(피치벤드 -1...1, 나머지 0...1)
+  - `setControllers(_:inRegion:kind: = nil)`(kind 지정 시 그 종류만 교체), `addControllers(_:toRegion:)`(같은 종류·같은 틱 교체),
+    `removeControllers(kind: = nil, in: ClosedRange<Tick>? = nil, fromRegion:)`. 틱 클램프, 값 클램프, NaN 제거, CC 번호 ≤127, 틱 순 안정 정렬. 오디오 리전은 무시.
+  - 자르기·겹침 정리·트림: 구간 안 이벤트를 새 시작 기준으로 옮기고, 잘린 지점 직전의 각 컨트롤러 값(서스테인·벤드 등)을 새 조각의 틱 0에 다시 넣는다.
+    복사/잘라내기/붙여넣기/복제는 그대로 옮긴다.
+  - `trimRegion(id:start:end:)` "Trim Region" — 내용은 타임라인에 그대로 두고 가장자리만 이동(노트·컨트롤러·세그먼트·테이크·오디오 오프셋 보정).
+    줄이기는 자르기와 같은 규칙, 왼쪽 늘리기는 오디오 오프셋이 0 아래로 가지 않는 데까지.
+
+### 다른 워크스페이스 참고
+- arrange-ui: 왼쪽 가장자리 트림은 `RegionEdits.moveLeftEdge` + `mutateRegion` 대신 `store.trimRegion(id:start:end:)`를 쓰면
+  컨트롤러·테이크·컴프·템포 맵까지 맞게 처리된다(현재 UI 경로는 컨트롤러/테이크를 옮기지 않음).
+- 이펙트 슬롯 삭제는 `removeTrackEffect`/`removeBusEffect`를 쓰면 그 슬롯을 가리키는 레인도 함께 지워진다(`updateTrack`로 지우면 레인이 남음).
+- 엔진: 오디오 리전 길이는 템포 변경 후 초 길이와 맞지만, `fadeIn/OutSeconds`·`offsetSeconds`는 초 단위 그대로다.
+
+### M3 알려진 문제
+- 컴프 세그먼트가 모두 사라지는 조각(빈 구간만 남도록 자른 경우)은 세그먼트가 비어 `content`를 재생한다(계약상 "빈 배열 = content").
+- 템포 변경을 별도 단계로 여러 번 하면 단계마다 최대 0.5틱 반올림 오차가 쌓일 수 있다(제스처 안에서는 없음).
+- 열기 시 라우팅 무결성(없는 버스를 가리키는 센드/출력)은 검사하지 않는다 — 편집 API로는 만들어지지 않음.
+
 ## M2 (녹음·편집 기본기) — 완료
 브랜치 `zzigee/core-model` · `swift build` / `swift test` 통과 (DAWCoreTests 156개, 신규 49개). 계약 파일은 수정하지 않음.
 
@@ -32,7 +108,7 @@
 
 ### M2 알려진 문제
 - 겹침 정리(다른 리전에 덮여 잘린 경우)는 자르기와 같은 규칙: 잘린 가장자리의 페이드는 사라진다.
-- 템포를 바꾸면 리전 길이(초)가 바뀌지만 페이드는 다시 클램프하지 않는다(다음 편집 때 클램프). 엔진은 합이 길이를 넘으면 잘라 써야 한다.
+- (M3에서 해결) 템포를 바꾸면 오디오 리전 초 길이가 유지되고 페이드도 다시 클램프된다.
 - 절대 경로 파일이 없거나 폴더면 경로를 그대로 두고 `missingAudioFiles`에 절대 경로로 보고한다.
 - 저장으로 바뀐 절대 경로는 undo 스냅샷에서는 옛 경로를 가리킨다(원본 파일이 남아 있으면 재생에는 문제 없음).
 - 시스템 대지(NSPasteboard) 연동은 하지 않았다(UI가 `RegionClipboard` 값을 보관).
@@ -111,4 +187,4 @@ DAWCore 라인 커버리지 98.8%, 리전 커버리지 96.4% (신규 파일 라�
   (그 단계로 되돌리면 대상 번들의 같은 이름 파일이 재생될 수 있음). 새 번들에 저장할 때는 발생하지 않는다.
 - MIDI 리전을 자르거나 나눌 때 시작이 남는 노트는 원래 길이를 유지해 리전 끝을 넘을 수 있다(엔진이 리전 끝에서 note-off 해야 함).
 - 스테이징 번들은 저장하지 않고 앱을 끄면 임시 폴더에 남는다(OS가 정리).
-- 템포 변경 시 기존 오디오 리전 길이(틱)는 그대로라 실제 오디오 길이와 어긋날 수 있다(MVP 단일 템포 전제).
+- (M3에서 해결) 템포 변경 시 오디오 리전 길이(틱)를 다시 계산한다.

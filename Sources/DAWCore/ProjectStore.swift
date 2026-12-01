@@ -37,6 +37,8 @@ public final class ProjectStore {
     @ObservationIgnored private var pendingOverlapWinners: Set<UUID> = []
     /// Lazily created stand-in bundle for audio imported before the first save.
     @ObservationIgnored var stagingBundleURL: URL?
+    /// Open automation write pass (see ProjectStore+AutomationWrite.swift).
+    @ObservationIgnored var automationWrite: AutomationWriteSession?
 
     public init(project: Project = Project()) {
         self.project = project
@@ -130,6 +132,9 @@ public final class ProjectStore {
 
     /// True between `beginGesture(_:)` and the matching `endGesture()`.
     public var isInGesture: Bool { gesture != nil }
+
+    /// The project as it was when the open gesture began (nil outside gestures).
+    var gestureBaseline: Project? { gesture?.before }
 
     /// Starts grouping edits (e.g. a drag) into a single undo step named `actionName`.
     /// Edits still apply and call `onChange` immediately. Nested calls are counted and only
@@ -286,8 +291,9 @@ public final class ProjectStore {
         mutateRegion(id: id, actionName: actionName, resolveOverlaps: false, change)
     }
 
-    /// Applies `change` to one region, then keeps its fades within its length: a moved left edge
-    /// (left trim) shortens the fade-in first, a moved right edge the fade-out.
+    /// Applies `change` to one region, then keeps its comp inside its length (an active take keeps
+    /// covering a resized region) and its fades within its length: a moved left edge (left trim)
+    /// shortens the fade-in first, a moved right edge the fade-out.
     func mutateRegion(id: UUID, actionName: String, resolveOverlaps: Bool, _ change: (inout Region) -> Void) {
         apply(actionName, overlapWinners: resolveOverlaps ? [id] : []) { p in
             for ti in p.tracks.indices {
@@ -297,7 +303,7 @@ public final class ProjectStore {
                     change(&r)
                     let edge: RegionEdge? = r.start != old.start && r.end == old.end ? .leading
                         : r.start == old.start && r.end != old.end ? .trailing : nil
-                    p.tracks[ti].regions[ri] = r.clampingFades(in: p, moved: edge)
+                    p.tracks[ti].regions[ri] = r.keepingCompConsistent(with: old).clampingFades(in: p, moved: edge)
                     return
                 }
             }
@@ -306,9 +312,10 @@ public final class ProjectStore {
 
     // MARK: Project settings
 
+    /// Sets the initial tempo (20...300). Audio regions keep their length in seconds
+    /// (see ProjectStore+Tempo.swift).
     public func setTempo(_ bpm: Double) {
-        guard bpm.isFinite else { return }
-        apply("Change Tempo") { $0.tempoBPM = min(max(bpm, 20), 300) }
+        setInitialTempo(bpm)
     }
     /// Ignores invalid signatures (see `TimeSignature.isValid`).
     public func setTimeSignature(_ ts: TimeSignature) {
