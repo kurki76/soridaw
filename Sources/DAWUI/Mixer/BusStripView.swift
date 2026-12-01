@@ -14,7 +14,7 @@ struct BusStripView: View {
 
     private var focus: EditorFocus { EditorFocus.shared }
     private var isSelected: Bool { focus.inspectedBus(in: store)?.id == bus.id }
-    private var mode: AutomationMode { focus.automationMode(ofBus: bus.id) }
+    private var mode: AutomationMode { bus.automationMode }
 
     var body: some View {
         VStack(spacing: SoriSpacing.s) {
@@ -38,7 +38,7 @@ struct BusStripView: View {
                     .lineLimit(1)
                     .help("버스는 항상 마스터로 출력")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                AutomationModeMenu(mode: mode, ownerName: bus.name) { focus.setAutomationMode($0, ofBus: bus.id) }
+                AutomationModeMenu(mode: mode, ownerName: bus.name) { store.setAutomationMode(busID: bus.id, $0) }
             }
             .frame(height: 18)
 

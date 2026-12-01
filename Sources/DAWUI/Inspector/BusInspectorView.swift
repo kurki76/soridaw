@@ -45,8 +45,8 @@ struct BusInspectorView: View {
                     .font(SoriFont.body)
                     .foregroundStyle(SoriColor.secondaryText)
                 Spacer()
-                AutomationModeMenu(mode: EditorFocus.shared.automationMode(ofBus: bus.id), ownerName: bus.name) {
-                    EditorFocus.shared.setAutomationMode($0, ofBus: bus.id)
+                AutomationModeMenu(mode: bus.automationMode, ownerName: bus.name) {
+                    store.setAutomationMode(busID: bus.id, $0)
                 }
             }
         }

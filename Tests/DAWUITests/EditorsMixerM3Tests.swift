@@ -190,14 +190,16 @@ struct EditorsRoutingTests {
         #expect(focus.inspectedBus(in: store) == nil)
     }
 
-    @Test("bus automation mode defaults to read and is kept per bus")
+    @Test("bus automation mode lives on the bus and undoes")
     func busModes() {
-        let focus = EditorFocus()
-        let a = UUID(), b = UUID()
-        #expect(focus.automationMode(ofBus: a) == .read)
-        focus.setAutomationMode(.latch, ofBus: a)
-        #expect(focus.automationMode(ofBus: a) == .latch)
-        #expect(focus.automationMode(ofBus: b) == .read)
+        let store = ProjectStore()
+        let a = store.addBus(), b = store.addBus()
+        #expect(store.bus(id: a)?.automationMode == .read)
+        store.setAutomationMode(busID: a, .latch)
+        #expect(store.bus(id: a)?.automationMode == .latch)
+        #expect(store.bus(id: b)?.automationMode == .read)
+        store.undo()
+        #expect(store.bus(id: a)?.automationMode == .read)
     }
 
     @Test("focused slot resolves in any chain")
